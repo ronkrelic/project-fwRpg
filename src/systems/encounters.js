@@ -16,6 +16,10 @@
  * per removal, and drops them permanently. Revivals do NOT re-enter this order;
  * a future rules layer may own reinsertion. Victory still counts live pools of
  * ALL participants, including removed/revived ones: removal is not death.
+ * If only removed/revived actors remain on multiple sides, the encounter stays
+ * active with no scheduled turn (null cursor). advance may reconcile a later
+ * side victory but emits no imaginary turn. The game can end this waiting fight
+ * explicitly; do not silently reinsert actors or mislabel multiple sides a win.
  * At most one living side ends the encounter: sideVictory with that side, or
  * side null if everyone is down. A transition that ends emits no turn/round.
  * Started is always first; down events follow initiative order; then either
@@ -32,7 +36,7 @@
  * never rerolls, reconciles depletion, advances, or emits events: the exact saved
  * turn and round survive, even when depletion was not yet detected. No RNG state
  * is owned here after begin, so a resumed random need not match the save's seed.
- * Restore needs the same template sides and initiativeStat; names may change.
+ * Restore needs valid participant sides and the same initiativeStat; names may change.
  *
  * Hand-editors: keep order, cursor and removed identities consistent. Validate
  * before installing state; publish only after committing it. Listeners may read
@@ -130,7 +134,7 @@ export class EncounterSystem {
   }
   /** Freeze a detached view; saved historical rolls and current aliveness differ. */
   #view(state, alive) {
-    return freezeData({ ...copyData(state), whoseTurn: state.active ? state.order[state.turnIndex] : null,
+    return freezeData({ ...copyData(state), whoseTurn: state.active && state.order.length ? state.order[state.turnIndex] : null,
       participants: state.participants.map(p => ({ ...p, alive: alive.get(p.identity), removed: state.removed.includes(p.identity) })) });
   }
   /** Stage removal and automatic ending without touching installed encounter state. */
@@ -219,11 +223,13 @@ export class EncounterSystem {
   /**
    * Read the scheduled turn, not a permission to call the separate combat resolver.
    * A newly depleted current combatant stays scheduled until advance detects it.
-   * @returns {string|null} Identity, or null after ending. @throws {Error} Never begun.
+   * @returns {string|null} Identity, or null after ending/while no turns remain.
+   * @throws {Error} Never begun.
    */
-  whoseTurn() { this.#begun(); return this.#state.active ? this.#state.order[this.#state.turnIndex] : null; }
+  whoseTurn() { this.#begun(); return this.#state.active && this.#state.order.length ? this.#state.order[this.#state.turnIndex] : null; }
   /**
    * Detect down entries, then schedule the next survivor after the old cursor.
+   * With no scheduled survivors, reconcile sides but emit no turn; see revival seam.
    * @returns {object} Frozen resulting view. @throws {Error} Never begun/ended,
    * reentrant operation, pool failure or round overflow; encounter state unchanged.
    */
@@ -235,7 +241,7 @@ export class EncounterSystem {
       const state = copyData(this.#state); const alive = this.#alive(state); const events = [];
       const previous = [...state.order]; const cursor = state.turnIndex;
       this.#reconcile(state, alive, events);
-      if (state.active) {
+      if (state.active && state.order.length) {
         // Search the old pass, not a compacted cursor: removing the current or any
         // earlier entry must never skip its successor or invent a round wrap.
         let offset = 1;
@@ -248,6 +254,10 @@ export class EncounterSystem {
         }
         state.turnIndex = state.order.indexOf(previous[index]);
         events.push(this.#turn(state));
+      } else if (state.active) {
+        // All remaining living actors were previously removed. Keep their sides
+        // alive, but never grant an unearned re-entry or duplicate down event.
+        state.turnIndex = null;
       }
       return this.#commit(state, this.#bindings, alive, events);
     } finally { this.#busy = false; }
@@ -320,8 +330,11 @@ export class EncounterSystem {
     const ranked = [...state.participants].sort(rank).map(p => p.identity).filter(id => !state.removed.includes(id));
     if (ranked.some((id, index) => id !== state.order[index])) throw new Error('Snapshot order differs from initiative');
     if (state.active) {
-      integer(state.turnIndex, 0);
-      if (state.turnIndex >= state.order.length || state.endReason !== null) throw new Error('Invalid active encounter cursor/reason');
+      if (state.order.length) {
+        integer(state.turnIndex, 0);
+        if (state.turnIndex >= state.order.length) throw new Error('Invalid active encounter cursor');
+      } else if (state.turnIndex !== null) throw new Error('Empty encounter order has a turn');
+      if (state.endReason !== null) throw new Error('Active encounter has an end reason');
     } else {
       if (state.turnIndex !== null) throw new Error('Ended encounter has a turn');
       if (state.endReason?.type === 'explicit') {
