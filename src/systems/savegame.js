@@ -44,6 +44,7 @@ import { InventoryLedger } from './items.js';
 import { StatBlock } from './stats.js';
 import { EquipmentLoadout } from './equipment.js';
 import { LevelState } from './leveling.js';
+import { TalentSystem } from './talents.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
 import { QuestLog } from './quests.js';
@@ -52,8 +53,8 @@ import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
 
 /**
- * Authored default ordering data, separate from execution. Ten saved entries
- * compose eleven existing systems: CombatSystem has no persisted state.
+ * Authored default ordering data, separate from execution. Eleven saved entries
+ * compose twelve existing systems: CombatSystem has no persisted state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
 export const DEFAULT_MANIFEST = freezeData({
@@ -61,6 +62,7 @@ export const DEFAULT_MANIFEST = freezeData({
   entries: [
     { key: 'items', type: 'InventoryLedger' },
     { key: 'stats', type: 'StatBlock' },
+    { key: 'talents', type: 'TalentSystem' },
     { key: 'equipment', type: 'EquipmentLoadout' },
     { key: 'leveling', type: 'LevelState' },
     { key: 'pools', type: 'PoolSystem' },
@@ -74,6 +76,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
     'pools', // Capture pending regen elapsed after expiry; snapshot does NOT tick regen.
     'stats', // Capture resulting bases and modifiers, never pre-expiry recipes.
+    'talents', // Ownership/points accompany captured recipes; snapshot never syncs leveling.
     'items', // Independent ledger, including equipment capacity exemptions.
     'equipment', // References serials/recipes now captured by their authorities.
     'leveling', // XP metadata accompanies the already-grown saved stat bases.
@@ -87,6 +90,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'stats', // Second independent authority; growth/recipes/maxima already included.
     'equipment', // Reconcile only against restored ledger and stats, not live ones.
     'leveling', // Restore metadata after grown stats; never grant growth again.
+    'talents', // Needs restored stats AND leveling; reconcile recipes before pools read maxima.
     'pools', // Resolve maxima against restored stats including equipment recipes.
     'abilities', // Match saved effects to restored stats; costs bind restored pools.
     'quests', // Bind optional reward authorities only after items and leveling.
@@ -98,7 +102,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -125,7 +129,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the ten keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the eleven keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -149,9 +153,9 @@ export function createDefaultManifest(systems) {
         const options = typeof supplied === 'function' ? supplied(r) : supplied;
         if (!options || typeof options !== 'object') throw new TypeError('Restore services required: ' + key);
         const linked = {};
-        if (['equipment', 'leveling', 'dialogue'].includes(key)) linked.stats = r.stats;
+        if (['equipment', 'leveling', 'dialogue', 'talents'].includes(key)) linked.stats = r.stats;
         if (['equipment', 'quests', 'trading', 'dialogue'].includes(key)) linked.ledger = r.items;
-        if (['quests', 'dialogue'].includes(key)) linked.leveling = r.leveling;
+        if (['quests', 'dialogue', 'talents'].includes(key)) linked.leveling = r.leveling;
         if (key === 'dialogue') linked.quests = r.quests;
         if (key === 'abilities') linked.pools = r.pools;
         // Maps are game-authored because identities and actor counts are game data.
