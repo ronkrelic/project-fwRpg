@@ -17,12 +17,13 @@ import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
+import { PoolSystem, registerPool } from '../src/systems/pools.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool]) assert.equal(typeof fn, 'function');
 });
 test('core remains a pure library with time confined to its injectable boundary', async () => {
   // Scan each library directory; only the injectable real-clock boundary may read ambient time.
