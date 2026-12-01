@@ -23,12 +23,14 @@ import { QuestLog, registerQuest } from '../src/systems/quests.js';
 import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
 // Trading stays an explicit headless public boundary, like the other coordinators.
 import { Vendor, registerVendor } from '../src/systems/trading.js';
+// Encounters own order and lifecycle; combat resolution remains independent.
+import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter]) assert.equal(typeof fn, 'function');
 });
 test('core remains a pure library with time confined to its injectable boundary', async () => {
   // Scan each library directory; only the injectable real-clock boundary may read ambient time.
