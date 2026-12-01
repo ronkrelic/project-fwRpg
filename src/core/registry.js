@@ -27,7 +27,7 @@ export class DefinitionRegistry {
    * @param {string} key Nonempty key. @returns {boolean} Whether registered.
    * @throws {TypeError} Invalid key; never coerces to string.
    */
-  has(key) { assertKey(key); return this.#definitions.has(key); }
+  has(key) { /* Probe only; do not allocate or synthesize definitions. */ assertKey(key); return this.#definitions.has(key); }
   /**
    * Resolve a required definition; consumers should not duplicate unknown-key checks.
    * @param {string} key Exact key. @returns {object} Shared deeply frozen definition.
