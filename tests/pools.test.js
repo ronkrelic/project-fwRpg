@@ -100,7 +100,7 @@ test('growth default holds current; explicit entity-bound delta following raises
   // This bus is entity-bound by the fixture; a multi-entity game must bind its own
   // stat bus/listener to an identity. Filter cause so gear need not grant healing.
   const stop = c.events.subscribe('stat.changed', event => {
-    if (event.key === 'maxHealth' && event.cause === 'base.changed') c.pools.followMaxChange('hero', 'health', event.previous, 'level.growth');
+    if (event.key === 'maxHealth' && event.cause === 'base.set') c.pools.followMaxChange('hero', 'health', event.previous, 'level.growth');
   });
   const level = new LevelState({ registry: curves, stats: c.hero, events: c.events, curve: 'growth' });
   level.grantXp(10); stop();
@@ -195,9 +195,10 @@ test('plain snapshots restore after stats, retain pending regen at another epoch
   const before = [...c.seen]; const restored = PoolSystem.restore(saved, services);
   assert.deepEqual(restored.snapshot(), saved); assert.deepEqual(c.seen, before);
   restored.tick(); assert.equal(restored.read('hero', 'health').current, 72);
+  const afterTick = [...c.seen];
   restoredTargets.get('hero').setBase('maxHealth', 10);
   const clamped = PoolSystem.restore(saved, services);
-  assert.equal(clamped.read('hero', 'health').current, 10); assert.deepEqual(c.seen, before.concat(c.seen.slice(before.length)));
+  assert.equal(clamped.read('hero', 'health').current, 10); assert.deepEqual(c.seen, afterTick);
   assert.equal(JSON.stringify(saved).includes('version'), false);
   assert.equal(JSON.stringify(saved).includes('maxHealth'), false);
 });
