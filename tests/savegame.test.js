@@ -17,6 +17,7 @@ import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
 import { TalentSystem, registerTalent } from '../src/systems/talents.js';
+import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
@@ -33,7 +34,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all eleven stateful systems and a second actor with the SAME authored data. */
+/** Build all twelve stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -80,14 +81,17 @@ function world(populate = true) {
   const dialogue = new DialogueRunner({ registry, events, stats, ledger: items, leveling, quests });
   const trading = new Vendor({ key: 'shop', registry, events, ledger: items });
   const encounters = new EncounterSystem({ registry, events, random });
-  const systems = { talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Reputation is an independent character authority, not a derived story flag.
+  registerFaction(registry, { key: 'guild', name: 'Guild' });
+  const factions = new FactionSystem({ registry, events });
+  const systems = { factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
+    factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
     pools: r => ({ registry, targets: targets(r), clock }),
     abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
@@ -96,6 +100,7 @@ function world(populate = true) {
       combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
   };
   if (populate) {
+    factions.changeRep('guild', 65, 'story service');
     items.add('potion', 2); items.setCurrency('gold', 100);
     equipment.equip('hand', items.create('sword', { engraving: 'Remember' }).serial);
     leveling.grantXp(12);
@@ -115,7 +120,7 @@ function world(populate = true) {
 
 test('rich save restores fresh linked authorities and continues the exact fight', () => {
   const a = world(); const b = world(false); const seen = [];
-  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed']) {
+  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed']) {
     b.events.subscribe(topic, payload => seen.push([topic, payload]));
   }
   const savedEvents = [];
@@ -133,6 +138,11 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(r.leveling.snapshot(), { curve: 'growth', level: 2, xp: 12 });
   // Exact saved recipes must be retained, not stacked a second time.
   assert.deepEqual(save.talents.owned, ['steadfast']);
+  // Only numbers persist; the restored rank comes from injected authored tables.
+  assert.deepEqual(save.factions, { standings: [{ key: 'guild', value: 65 }] });
+  assert.deepEqual(r.factions.snapshot(), a.factions.snapshot());
+  assert.equal(r.factions.rep('guild'), 65); assert.equal(r.factions.rank('guild'), 'friendly');
+  assert.equal(b.factions.rep('guild'), 0);
   assert.deepEqual(r.talents.snapshot(), a.talents.snapshot());
   assert.equal(r.stats.get('initiative'), a.stats.get('initiative'));
   assert.equal(r.stats.snapshot().modifiers.filter(m => m.source === 'talent:steadfast').length, 1);
@@ -156,14 +166,17 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all eleven fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 11);
+test('default data excludes transient services and documents all twelve fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 12);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
   }
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
+  // Factions is late and independent; retain the encounter author's final binding.
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-2), 'factions');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-2), 'factions');
   assert.ok(Object.isFrozen(DEFAULT_MANIFEST.restoreOrder));
   const c = world(); const only = Object.fromEntries(DEFAULT_MANIFEST.entries.map(e => [e.key, c[e.key]]));
   assert.throws(() => createDefaultManifest({ ...only, combat: {} }), /Unknown/);
