@@ -307,12 +307,21 @@ export class InventoryLedger {
 
   /**
    * Exchange stack units and one currency counter as one ledger commit.
+   * The additive recipe overload accepts {inputs:[{item,quantity}], output:{item,quantity}}
+   * and optional {validateOnly:true} as its second argument. It removes ALL inputs
+   * before granting output, allowing freed slots to satisfy final capacity. Repeated
+   * inputs reject; output may also be an input, but cannot fund its own consumption.
+   * Validation-only runs the identical draft path without writes or notifications.
+   * No currency counter is invented for recipes. The old four-argument trade call
+   * remains unchanged. Hand-editors: never loop committing exchanges to make a recipe;
+   * that would publish partially consumed inventory and could not be rolled back.
    * A disposable ledger executes the real add/remove/changeCurrency operations;
    * only their validated result is installed. No capacity arithmetic is copied.
    * Observers see BOTH final balances even in the first ordinary ledger event.
    * Hand-editors: keep all fallible work before the map assignments. Synchronous
    * observers may read, but must not mutate linked authorities during publication.
-   * @param {string} key Stackable item key. @param {number} count Signed nonzero units.
+   * @param {string|object} key Stackable key or recipe exchange data.
+   * @param {number|object} count Signed units or optional {validateOnly:boolean}.
    * @param {string} currency Counter key. @param {number} delta Signed currency change.
    * @returns {void} No result; publishes ordinary item then currency events once.
    * @throws {Error} Invalid quantity/type, capacity, overdraft, overflow or reentry;
@@ -320,7 +329,27 @@ export class InventoryLedger {
    */
   exchangeStack(key, count, currency, delta) {
     if (this.#exchanging) throw new Error('Ledger exchange already in progress');
-    if (!Number.isSafeInteger(count) || count === 0) throw new RangeError('Invalid exchange count');
+    const batch = typeof key === 'object' && key !== null;
+    let recipe;
+    if (batch) {
+      recipe = copyData(key);
+      if (Object.keys(recipe).some(name => !['inputs', 'output'].includes(name))
+        || !Array.isArray(recipe.inputs) || !recipe.inputs.length || !recipe.output) throw new TypeError('Invalid stack exchange recipe');
+      if (count !== undefined && (!count || typeof count !== 'object' || Array.isArray(count)
+        || Object.keys(count).some(name => name !== 'validateOnly')
+        || (count.validateOnly !== undefined && typeof count.validateOnly !== 'boolean'))) throw new TypeError('Invalid exchange options');
+      if (currency !== undefined || delta !== undefined) throw new TypeError('Recipe exchanges have no currency arguments');
+      const seen = new Set();
+      for (const value of [...recipe.inputs, recipe.output]) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+          || Object.keys(value).sort().join(',') !== 'item,quantity') throw new TypeError('Invalid exchange item');
+        assertKey(value.item); quantity(value.quantity);
+      }
+      for (const input of recipe.inputs) {
+        if (seen.has(input.item)) throw new Error('Duplicate exchange input: ' + input.item);
+        seen.add(input.item);
+      }
+    } else if (!Number.isSafeInteger(count) || count === 0) throw new RangeError('Invalid exchange count');
     this.#exchanging = true;
     try {
       const notifications = [];
@@ -330,9 +359,17 @@ export class InventoryLedger {
       });
       // Restore is staging, not a real replacement notification.
       notifications.length = 0;
-      if (count > 0) draft.add(key, count);
-      else draft.remove(key, -count);
-      draft.changeCurrency(currency, delta);
+      if (batch) {
+        // Draft removals are invisible; a later shortage/capacity failure discards
+        // the whole draft and its queued events, including earlier removals.
+        for (const input of recipe.inputs) draft.remove(input.item, input.quantity);
+        draft.add(recipe.output.item, recipe.output.quantity);
+        if (count?.validateOnly) return;
+      } else {
+        if (count > 0) draft.add(key, count);
+        else draft.remove(key, -count);
+        draft.changeCurrency(currency, delta);
+      }
       this.#stacks = draft.#stacks;
       this.#counters = draft.#counters;
       for (const [topic, payload] of notifications) this.#emit(topic, payload);
