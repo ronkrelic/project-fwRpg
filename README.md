@@ -15,7 +15,7 @@ Designed and Made by Relic & Ember Studios
 
 ## Status
 
-Sixth gameplay system: resource pools, damage/healing and ability costs join abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+Seventh gameplay system: combat resolution, d20-style, joins resource pools, damage/healing and ability costs, abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
 
 ## Run tests
 
