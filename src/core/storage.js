@@ -22,7 +22,7 @@ export class MemoryStorage {
    * @throws {TypeError} Rejected promise for invalid key/data; previous save survives.
    */
   // Argument evaluation copies before Map.set, making invalid writes atomic.
-  async save(key, value) { assertKey(key); this.#values.set(key, copyData(value)); }
+  async save(key, value) { /* Validation finishes before the map write. */ assertKey(key); this.#values.set(key, copyData(value)); }
   /**
    * Read without lending out the adapter's reference.
    * @param {string} key Nonempty save key.
@@ -39,5 +39,5 @@ export class MemoryStorage {
    * @param {string} key Nonempty save key. @returns {Promise<boolean>} Whether an entry existed.
    * @throws {TypeError} Rejected promise for invalid key.
    */
-  async remove(key) { assertKey(key); return this.#values.delete(key); }
+  async remove(key) { /* Map.delete distinguishes missing saves without a second read. */ assertKey(key); return this.#values.delete(key); }
 }
