@@ -33,3 +33,29 @@ export class SeededRandom {
     this.#state = state;
   }
 }
+
+/**
+ * Roll ordinary dice through the injected sample authority, in authored order.
+ * Keeping sample-to-die conversion here prevents consumers inventing subtly
+ * different replay arithmetic. Zero dice supports flat-only damage. The 10,000
+ * dice ceiling is an authoring-error guard, not a gameplay balancing rule; keep
+ * it synchronized with callers that may double dice for critical hits.
+ * @param {object} random Injected service exposing next() in [0, 1).
+ * @param {number} count Integer 0..10000. @param {number} sides Safe integer >= 2.
+ * @returns {number[]} Individual results in consumption order; no hidden sum.
+ * @throws {TypeError|RangeError} Invalid arguments/sample; earlier valid samples
+ * remain consumed if a custom generator violates its contract mid-roll.
+ */
+export function rollDice(random, count, sides) {
+  if (typeof random?.next !== 'function') throw new TypeError('Random next() required');
+  if (!Number.isSafeInteger(count) || count < 0 || count > 10000) throw new RangeError('Dice count must be 0..10000');
+  if (!Number.isSafeInteger(sides) || sides < 2) throw new RangeError('Dice sides must be a safe integer >= 2');
+  const rolls = [];
+  for (let i = 0; i < count; i++) {
+    const sample = random.next();
+    if (!Number.isFinite(sample) || sample < 0 || sample >= 1) throw new RangeError('Random sample must be in [0, 1)');
+    // Floor then offset maps [0,1) onto the inclusive faces without rerolls.
+    rolls.push(Math.floor(sample * sides) + 1);
+  }
+  return rolls;
+}
