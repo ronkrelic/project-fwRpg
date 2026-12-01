@@ -74,6 +74,87 @@ export class EquipmentLoadout {
       if (slotDefinition(registry.get(key)).key !== key) throw new Error('Slot definition key mismatch');
       if (this.#slots.has(key)) throw new Error('Duplicate slot: ' + key);
       this.#slots.add(key);
+ * Equipment bridges injected item and stat authorities without copying either.
+ * Definitions use equipment: {slot, effects: [{key, type, value}]} on an item.
+ * Equipment data is validated at equip/restore, not item registration: games may
+ * register items before slots/stats, and ordinary items need no equipment fields.
+ *
+ * Equipped instances remain owned by InventoryLedger but consume no pack slots.
+ * Hide them from a pack by filtering ledger.list().instances with isEquipped;
+ * unequip needs one free slot unless another exemption owner still exempts it.
+ * Swaps replace the complete exemption set before capacity checking, so a full
+ * pack can swap a packed piece for a worn one. Do not remove/create: that
+ * would lose serial continuity and create a second ownership boundary.
+ *
+ * One loadout controls a linked ledger and StatBlock. Reserve the ledger exemption
+ * source equipment for this bridge; other owners must use other source names.
+ * Ledger v2 saves exemptions independently; restore here re-establishes this
+ * source from the validated assignments without touching other owners.
+ * Reserve equipment:
+ * modifier IDs/sources for this bridge; use distinct ledger identity prefixes.
+ * Games must unequip before removing/transferring ledger instances, changing
+ * their definitions, or resetting/removing their stat recipes externally.
+ * Save ledger, stats and loadout together at a quiescent game boundary. Restore
+ * the ledger first, then stats, then this loadout. Matching saved equipment
+ * recipes are retained in their original order; absent recipes are reapplied.
+ * Conflicting or orphan equipment recipes are rejected, never silently replaced. The loadout never allocates or rewinds serials.
+ * Changing snapshot shape requires a version migration, not silent coercion.
+ * @module systems/equipment
+ */
+import { assertKey, copyData, freezeData } from '../core/data.js';
+import { InventoryLedger } from './items.js';
+import { StatBlock } from './stats.js';
+
+/** Validate slot-owned fields without constraining a game's extra JSON metadata. */
+function slotDefinition(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Slot definition required');
+  assertKey(data.key);
+  assertKey(data.name);
+  return data;
+}
+
+/**
+ * Register one immutable, game-chosen slot in an existing definition registry.
+ * @param {object} registry Slot registry. @param {object} data Key, name and metadata.
+ * @returns {object} Frozen slot definition. @throws {Error} Invalid data or duplicate key.
+ */
+export function registerSlot(registry, data) {
+  slotDefinition(data);
+  return registry.register(data.key, data);
+}
+
+/** Slot-to-serial assignments only; all item data and numeric state stay injected. */
+export class EquipmentLoadout {
+  #registry;
+  #ledger;
+  #stats;
+  #events;
+  #slots;
+  #assignments = new Map();
+  #busy = false;
+
+  /**
+   * Construct an empty loadout from an explicit slot set; no default game slots.
+   * @param {object} options Slot registry, items registry, ledger, stats, events and slot keys.
+   * @returns {EquipmentLoadout} Empty loadout. @throws {Error} Missing services or invalid/duplicate slots.
+   */
+  constructor({ registry, items, ledger, stats, events, slots }) {
+    if (!registry || typeof registry.get !== 'function') throw new TypeError('Slot registry required');
+    if (!(ledger instanceof InventoryLedger)) throw new TypeError('InventoryLedger required');
+    if (!(stats instanceof StatBlock)) throw new TypeError('StatBlock required');
+    if (!events || typeof events.publish !== 'function') throw new TypeError('Event bus required');
+    if (!Array.isArray(slots)) throw new TypeError('Slot keys required');
+    if (!items || typeof items.get !== 'function' || typeof items.has !== 'function') throw new TypeError('Item registry required');
+    this.#items = items;
+    this.#registry = registry;
+    this.#ledger = ledger;
+    this.#stats = stats;
+    this.#events = events;
+    this.#slots = new Set();
+    for (const key of slots) {
+      if (slotDefinition(registry.get(key)).key !== key) throw new Error('Slot definition key mismatch');
+      if (this.#slots.has(key)) throw new Error('Duplicate slot: ' + key);
+      this.#slots.add(key);
     }
   }
 
@@ -132,13 +213,20 @@ export class EquipmentLoadout {
   #change(next, removed, added, apply = added) {
     if (this.#busy) throw new Error('Equipment mutation already in progress');
     const previous = this.#assignments;
+    const exemptions = this.#ledger.capacityExemptions('equipment');
     this.#busy = true;
     this.#assignments = next;
     try {
-      // On failure StatBlock has not changed; restore assignments before rethrow.
+      // Stage ledger math first so stat observers see the final pack occupancy.
+      // No events run on validation failure, making both rollbacks safe.
       try {
+        this.#ledger.setCapacityExemptions('equipment', [...next.values()]);
         this.#stats.replaceModifiers(removed.map(piece => piece.modifier.id), apply.map(piece => piece.modifier));
-      } catch (error) { this.#assignments = previous; throw error; }
+      } catch (error) {
+        this.#ledger.setCapacityExemptions('equipment', exemptions);
+        this.#assignments = previous;
+        throw error;
+      }
       // Stat listeners already saw the final assignment map and final numbers.
       for (const [topic, pieces] of [['equipment.unequipped', removed], ['equipment.equipped', added]]) {
         for (const piece of pieces) this.#events.publish(topic, freezeData({
@@ -169,9 +257,9 @@ export class EquipmentLoadout {
   }
 
   /**
-   * Remove the slot recipe; ledger ownership and used capacity never change.
+   * Remove the slot recipe and return its instance to capacity-counted pack space.
    * @param {string} slot Loadout slot. @returns {string|undefined} Removed serial, or empty.
-   * @throws {Error} Unknown slot or invalid linked state.
+   * @throws {Error} Unknown slot, invalid linked state or full pack; no mutation.
    */
   unequip(slot) {
     this.#slot(slot);
@@ -230,3 +318,4 @@ export class EquipmentLoadout {
     return loadout;
   }
 }
+      
