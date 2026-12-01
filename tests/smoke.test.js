@@ -28,15 +28,17 @@ import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js
 // Save composition must remain importable without bootstrapping any game state.
 import { SaveGame, createDefaultManifest, DEFAULT_MANIFEST } from '../src/systems/savegame.js';
 import { TalentSystem, registerTalent, DEFAULT_POINTS_BY_LEVEL } from '../src/systems/talents.js';
+// Crafting is another stateless act; only the inventory result is persisted.
+import { CraftingSystem, registerRecipe } from '../src/systems/crafting.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
-  // Combat is stateless; talents adds the eleventh persisted authority.
+  // Combat and crafting are stateless; talents remains the eleventh persisted authority.
   assert.equal(DEFAULT_MANIFEST.entries.length, 11);
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
