@@ -25,12 +25,19 @@ import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
 import { Vendor, registerVendor } from '../src/systems/trading.js';
 // Encounters own order and lifecycle; combat resolution remains independent.
 import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
+// Save composition must remain importable without bootstrapping any game state.
+import { SaveGame, createDefaultManifest, DEFAULT_MANIFEST } from '../src/systems/savegame.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest]) assert.equal(typeof fn, 'function');
+});
+test('default save manifest is plain authored ordering data', () => {
+  // Combat is stateless; only ten of the eleven prior systems have snapshots.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 10);
+  assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
 });
 test('core remains a pure library with time confined to its injectable boundary', async () => {
   // Scan each library directory; only the injectable real-clock boundary may read ambient time.
