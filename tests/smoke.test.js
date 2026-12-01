@@ -30,19 +30,23 @@ import { SaveGame, createDefaultManifest, DEFAULT_MANIFEST } from '../src/system
 import { TalentSystem, registerTalent, DEFAULT_POINTS_BY_LEVEL } from '../src/systems/talents.js';
 // Crafting is another stateless act; only the inventory result is persisted.
 import { CraftingSystem, registerRecipe } from '../src/systems/crafting.js';
+// Reputation owns numbers; ranks remain frozen authored data consulted on read.
+import { FactionSystem, registerFaction, DEFAULT_RANKS } from '../src/systems/factions.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
-  // Combat and crafting are stateless; talents remains the eleventh persisted authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 11);
+  // Combat and crafting are stateless; factions is the twelfth persisted authority.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 12);
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
   assert.ok(Object.isFrozen(DEFAULT_POINTS_BY_LEVEL));
+  assert.ok(Object.isFrozen(DEFAULT_RANKS.default[0]));
+  assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'factions' && entry.type === 'FactionSystem'));
 });
 test('core remains a pure library with time confined to its injectable boundary', async () => {
   // Scan each library directory; only the injectable real-clock boundary may read ambient time.
