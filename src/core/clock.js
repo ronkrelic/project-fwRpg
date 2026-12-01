@@ -42,7 +42,7 @@ export class ManualClock {
     this.#time = initial;
   }
   /** Read without advancing. @returns {number} Timestamp. @throws {Error} None. */
-  now() { return this.#time; }
+  now() { /* Reads do not advance deterministic time. */ return this.#time; }
   /**
    * Move monotonically forward; zero is allowed.
    * @param {number} milliseconds Nonnegative finite delta. @returns {number} Updated timestamp.
