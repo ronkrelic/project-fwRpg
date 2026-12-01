@@ -66,17 +66,17 @@ test('slot registration and explicit loadout keys reject authoring mistakes', ()
   assert.deepEqual(c.registry.get('body').tags, ['armor']);
 });
 
-test('equip and unequip preserve unique data and ledger capacity; filtering is only a view', () => {
+test('equip and unequip preserve unique data while worn gear frees capacity; filtering is only a view', () => {
   const c = setup(1); const { ledger, stats, loadout } = c;
   const blade = ledger.create('blade', { durability: 42, enchantment: { name: 'kept' } });
   const before = ledger.snapshot();
   assert.equal(loadout.equip('hand', blade.serial), undefined);
   assert.equal(loadout.get('hand'), blade.serial);
   assert.equal(stats.get('power'), 15); assert.equal(stats.get('health'), 60);
-  assert.equal(ledger.usedCapacity, 1); assert.equal(ledger.canAdd('hat'), false);
+  assert.equal(ledger.usedCapacity, 0); assert.equal(ledger.canAdd('hat'), true);
   assert.equal(ledger.list().instances.filter(piece => !loadout.isEquipped(piece.serial)).length, 0);
   assert.equal(ledger.getInstance(blade.serial), blade);
-  assert.deepEqual(ledger.snapshot(), before);
+  assert.deepEqual(ledger.capacityExemptions('equipment'), [blade.serial]);
   assert.equal(loadout.unequip('hand'), blade.serial);
   assert.equal(loadout.unequip('hand'), undefined);
   assert.equal(stats.get('power'), 10); assert.equal(stats.get('health'), 50);
@@ -193,4 +193,22 @@ test('normal equip rejects modifier collisions and reentrant observers cannot mu
     assert.throws(() => c.loadout.equip('hand', b.serial), /in progress/);
   });
   c.loadout.equip('hand', a.serial); assert.equal(attempts, 2); assert.equal(c.loadout.get('hand'), a.serial);
+});
+
+
+test('full pack rejects unequip atomically but permits a one-for-one swap', () => {
+  const c = setup(1); const a = c.ledger.create('blade');
+  c.loadout.equip('hand', a.serial);
+  const b = c.ledger.create('axe');
+  unchanged(c, () => c.loadout.unequip('hand'), /capacity/);
+  c.loadout.equip('hand', b.serial);
+  assert.equal(c.ledger.usedCapacity, 1);
+  assert.deepEqual(c.ledger.capacityExemptions('equipment'), [b.serial]);
+  // The ledger must restore before equipment even though it owns two items in one slot.
+  const ledger = InventoryLedger.restore(c.ledger.snapshot(), c);
+  const stats = StatBlock.restore(c.stats.snapshot(), { registry: c.statRegistry, events: c.events });
+  const loadout = EquipmentLoadout.restore(c.loadout.snapshot(), { ...c, ledger, stats });
+  assert.equal(ledger.usedCapacity, 1); assert.equal(loadout.get('hand'), b.serial);
+  ledger.removeInstance(a.serial); loadout.unequip('hand');
+  assert.equal(ledger.usedCapacity, 1);
 });
