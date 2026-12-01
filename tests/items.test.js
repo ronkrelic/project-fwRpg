@@ -63,70 +63,6 @@ test('unique instances keep identity and isolated data; removal is by exact seri
   const context = setup(); const { ledger } = context;
   const data = { durability: 10, sockets: ['ruby'] };
   const first = ledger.create('sword', data); const second = ledger.create('sword');
- * Deterministic ledger contract tests: run with node --test, without fixtures or installs.
- * Each test owns its registry, event bus and identity namespace so execution order
- * cannot change results. Add boundary cases here before changing ledger rules.
- * @module tests/items
- */
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { InventoryLedger, registerItem } from '../src/systems/items.js';
-import { DefinitionRegistry } from '../src/core/registry.js';
-import { EventBus } from '../src/core/events.js';
-import { SerialIdGenerator } from '../src/core/identity.js';
-import { MemoryStorage } from '../src/core/storage.js';
-
-/** Build an isolated game boundary; captured events also prove failure atomicity. */
-function setup(capacity = null) {
-  const registry = new DefinitionRegistry();
-  registerItem(registry, { key: 'potion', name: 'Potion', stackable: true, maxStack: 3, tags: ['heal'], value: 5 });
-  registerItem(registry, { key: 'sword', name: 'Sword', stackable: false, description: 'Plain blade' });
-  registerItem(registry, { key: 'arrow', name: 'Arrow', stackable: true, maxStack: 1 });
-  const events = new EventBus(); const seen = [];
-  for (const topic of ['item.added', 'item.removed', 'currency.changed', 'ledger.restored']) {
-    events.subscribe(topic, payload => seen.push({ topic, payload }));
-  }
-  const ids = new SerialIdGenerator('bag');
-  const ledger = new InventoryLedger({ registry, events, ids, capacity });
-  return { registry, events, ids, ledger, seen };
-}
-
-/** Compare before/after state as well as events, not merely the error message. */
-function unchanged(context, operation, error) {
-  const before = context.ledger.snapshot(); const count = context.seen.length;
-  assert.throws(operation, error);
-  assert.deepEqual(context.ledger.snapshot(), before);
-  assert.equal(context.seen.length, count);
-}
-
-test('definitions preserve arbitrary fields through the existing immutable registry', () => {
-  const { registry } = setup();
-  assert.equal(registry.get('potion').value, 5);
-  assert.deepEqual(registry.get('potion').tags, ['heal']);
-  assert.equal(registry.get('sword').description, 'Plain blade');
-  assert.throws(() => registerItem(registry, { key: 'potion', name: 'Again', stackable: false }), /Duplicate definition/);
-  for (const patch of [{ name: '' }, { stackable: 1 }, { maxStack: 0 }, { maxStack: 1.5 }, { tags: [1] }]) {
-    assert.throws(() => registerItem(registry, { key: 'bad', name: 'Bad', stackable: true, maxStack: 3, ...patch }));
-    assert.equal(registry.has('bad'), false);
-  }
-});
-
-test('counts pack across max-stack boundaries; maxStack one works', () => {
-  const { ledger } = setup();
-  assert.equal(ledger.count('potion'), 0);
-  assert.equal(ledger.add('potion', 2), 2); assert.equal(ledger.usedCapacity, 1);
-  assert.equal(ledger.add('potion'), 3); assert.equal(ledger.usedCapacity, 1);
-  assert.equal(ledger.add('potion', 4), 7); assert.equal(ledger.usedCapacity, 3);
-  assert.deepEqual(ledger.list().stacks, [{ key: 'potion', count: 7 }]);
-  assert.equal(ledger.remove('potion', 4), 3); assert.equal(ledger.usedCapacity, 1);
-  assert.equal(ledger.remove('potion', 3), 0); assert.deepEqual(ledger.list().stacks, []);
-  ledger.add('arrow', 4); assert.equal(ledger.usedCapacity, 4);
-});
-
-test('unique instances keep identity and isolated data; removal is by exact serial', () => {
-  const context = setup(); const { ledger } = context;
-  const data = { durability: 10, sockets: ['ruby'] };
-  const first = ledger.create('sword', data); const second = ledger.create('sword');
   data.sockets.push('changed');
   assert.equal(first.serial, 'bag:1'); assert.equal(second.serial, 'bag:2');
   assert.deepEqual(first.data, { durability: 10, sockets: ['ruby'] });
@@ -308,4 +244,3 @@ test('malformed persisted exemption owners and serials reject atomically', () =>
     unchanged(c, () => InventoryLedger.restore({ ...c.ledger.snapshot(), exemptions }, c));
   }
 });
-  
