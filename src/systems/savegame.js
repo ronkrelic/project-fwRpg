@@ -45,6 +45,7 @@ import { StatBlock } from './stats.js';
 import { EquipmentLoadout } from './equipment.js';
 import { LevelState } from './leveling.js';
 import { TalentSystem } from './talents.js';
+import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
 import { QuestLog } from './quests.js';
@@ -53,8 +54,8 @@ import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
 
 /**
- * Authored default ordering data, separate from execution. Eleven saved entries
- * compose twelve existing systems: CombatSystem has no persisted state.
+ * Authored default ordering data, separate from execution. Twelve saved entries.
+ * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
 export const DEFAULT_MANIFEST = freezeData({
@@ -70,7 +71,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'quests', type: 'QuestLog' },
     { key: 'trading', type: 'Vendor' },
     { key: 'dialogue', type: 'DialogueRunner' },
-    { key: 'encounters', type: 'EncounterSystem' }
+    { key: 'encounters', type: 'EncounterSystem' },
+    { key: 'factions', type: 'FactionSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -83,6 +85,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'quests', // Claim cursors accompany ledger/XP, only between whole operations.
     'trading', // Depletion accompanies the same saved player ledger.
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
+    'factions', // Independent explicit-change standings; late, before final lifecycle capture.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -96,13 +99,14 @@ export const DEFAULT_MANIFEST = freezeData({
     'quests', // Bind optional reward authorities only after items and leveling.
     'trading', // Bind depletion to restored ledger; independent of quest progress.
     'dialogue', // Bind condition/effect services after quests and other authorities.
+    'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -129,7 +133,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the eleven keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the twelve keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
