@@ -16,6 +16,7 @@ import { InventoryLedger, registerItem } from '../src/systems/items.js';
 import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
+import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
@@ -32,7 +33,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all ten stateful systems and a second actor with the SAME authored data. */
+/** Build all eleven stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -66,6 +67,10 @@ function world(populate = true) {
   const items = new InventoryLedger({ registry, events, ids: new SerialIdGenerator('item') });
   const equipment = new EquipmentLoadout({ registry, items: registry, ledger: items, stats, events, slots: ['hand'] });
   const leveling = new LevelState({ registry, stats, events, curve: 'growth' });
+  // A stat irrelevant to the existing combat expectations isolates this additive fixture.
+  registerTalent(registry, { key: 'steadfast', name: 'Steadfast', prerequisites: {},
+    effects: [{ key: 'initiative', type: 'flat', value: 2 }] });
+  const talents = new TalentSystem({ registry, stats, leveling, events });
   const targets = r => new Map([['hero', r.stats], ['foe', r.enemy]]);
   const pools = new PoolSystem({ registry, targets: targets({ stats, enemy }), clock, events });
   pools.open('hero', 'hp'); pools.open('foe', 'hp');
@@ -75,14 +80,14 @@ function world(populate = true) {
   const dialogue = new DialogueRunner({ registry, events, stats, ledger: items, leveling, quests });
   const trading = new Vendor({ key: 'shop', registry, events, ledger: items });
   const encounters = new EncounterSystem({ registry, events, random });
-  const systems = { items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    items: { registry }, stats: { registry }, enemy: { registry },
+    talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
     pools: r => ({ registry, targets: targets(r), clock }),
     abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
@@ -94,6 +99,7 @@ function world(populate = true) {
     items.add('potion', 2); items.setCurrency('gold', 100);
     equipment.equip('hand', items.create('sword', { engraving: 'Remember' }).serial);
     leveling.grantXp(12);
+    talents.syncFromLeveling(); talents.awardPoints(2, 'story'); talents.choose('steadfast');
     // Current is not automatically raised by stat growth: explicitly heal at this seam.
     pools.heal('hero', 'hp', 5, 'camp'); abilities.activate('rally');
     pools.damage('hero', 'hp', 5, 'test'); clock.advance(5); abilities.tick(); pools.tick();
@@ -125,6 +131,13 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.equal(r.stats.get('power'), 11); assert.equal(r.stats.get('hpMax'), 25);
   assert.deepEqual(r.pools.snapshot(), a.pools.snapshot()); assert.equal(r.pools.read('hero', 'hp').current, 17.5);
   assert.deepEqual(r.leveling.snapshot(), { curve: 'growth', level: 2, xp: 12 });
+  // Exact saved recipes must be retained, not stacked a second time.
+  assert.deepEqual(save.talents.owned, ['steadfast']);
+  assert.deepEqual(r.talents.snapshot(), a.talents.snapshot());
+  assert.equal(r.stats.get('initiative'), a.stats.get('initiative'));
+  assert.equal(r.stats.snapshot().modifiers.filter(m => m.source === 'talent:steadfast').length, 1);
+  assert.equal(r.talents.syncFromLeveling(), 0);
+  assert.equal(r.talents.pointsAvailable, 3);
   assert.deepEqual(r.quests.snapshot(), a.quests.snapshot());
   assert.equal(r.quests.snapshot().active[0].stageKey, 'return');
   assert.equal(r.quests.snapshot().active[0].objectives[0].current, 1);
@@ -143,8 +156,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all ten fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 10);
+test('default data excludes transient services and documents all eleven fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 11);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
