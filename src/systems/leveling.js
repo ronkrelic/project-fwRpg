@@ -13,7 +13,9 @@
  * Save stats and level state together only outside grantXp. Restore StatBlock
  * first, then LevelState with the SAME curve definition: saved bases already
  * contain growth. Restore never applies rewards or replays events. Curve edits
- * require a game-owned migration; no history can prove a separately edited base.
+ * may change snapshot shapes freely at this stage; no history can prove a
+ * separately edited base. Version numbering and migration labels are deliberately
+ * deferred until the rendering era, per the owner.
  * Reserve one LevelState per linked StatBlock. During synchronous grant events,
  * observers may read but must not mutate the linked stats or their definitions.
  * Level/XP reads show the grant's final destination; stat writes and level.gained
@@ -172,11 +174,11 @@ export class LevelState {
 
   /**
    * Save level metadata alongside the linked StatBlock, outside grant observers.
-   * @returns {object} Detached versioned JSON. @throws {Error} A grant is still in progress.
+   * @returns {object} Detached plain JSON; versioning is deferred. @throws {Error} A grant is still in progress.
    */
   snapshot() {
     if (this.#busy) throw new Error('Cannot save during level mutation');
-    return { version: 1, curve: this.#curve, level: this.#level, xp: this.#xp };
+    return { curve: this.#curve, level: this.#level, xp: this.#xp };
   }
 
   /**
@@ -187,7 +189,7 @@ export class LevelState {
    */
   static restore(input, services) {
     const state = copyData(input);
-    if (!state || Object.keys(state).sort().join(',') !== 'curve,level,version,xp' || state.version !== 1) {
+    if (!state || Object.keys(state).sort().join(',') !== 'curve,level,xp') {
       throw new TypeError('Invalid level snapshot');
     }
     xpNumber(state.xp);
