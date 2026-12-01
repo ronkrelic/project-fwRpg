@@ -55,7 +55,7 @@ function world(populate = true) {
     { key: 'return', name: 'Return', objectives: [{ key: 'home', description: 'Home', count: 3 }] }
   ] });
   registerDialogue(registry, { key: 'hello', name: 'Hello', entry: 'entry', nodes: [
-    { key: 'entry', lines: ['Hello'], choices: [{ key: 'agree', end: true,
+    { key: 'entry', speaker: 'guide', lines: ['Hello'], choices: [{ key: 'agree', end: true,
       effects: [{ type: 'setFlag', flag: 'met', value: true }] }] }
   ] });
   registerVendor(registry, { key: 'shop', name: 'Shop', currencyKey: 'gold',
