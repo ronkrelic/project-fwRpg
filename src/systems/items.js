@@ -5,6 +5,9 @@
  * Save snapshot() through a StorageAdapter and restore it with the same definitions.
  * Hand-editing note: changing the persisted shape requires a new version/migration;
  * changing maxStack changes capacity accounting for every saved count of that type.
+ * Version 2 persists generic, source-owned capacity exemptions independently of
+ * equipment, so a full pack can be restored before loadouts. Version 1 migrates
+ * with no exemptions. Reserve one source name per exemption owner.
  * @module systems/items
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
@@ -44,7 +47,7 @@ export function registerItem(registry, definition) {
 
 /**
  * Authoritative counts, unique instances and named currency counters.
- * Capacity counts slots: ceil(count / maxStack) per type, one per unique instance.
+ * Capacity counts slots: ceil(count / maxStack) per type, one per nonexempt unique instance.
  * Counts are stored once; stack slots are derived, never separately mutable.
  * Give each ledger an exclusive identity generator with a distinct prefix.
  * No clock or random source is needed: these operations are deterministic.
@@ -57,6 +60,7 @@ export class InventoryLedger {
   #stacks = new Map();
   #instances = new Map();
   #counters = new Map();
+  #exemptions = new Map();
 
   /** @param {{registry: object, events: object, ids: object, capacity?: number|null}} options Inject core services.
    * Construct an empty ledger. Dependencies are mandatory; capacity is null or a nonnegative safe integer.
@@ -100,9 +104,49 @@ export class InventoryLedger {
   get usedCapacity() {
     // No slot array is stored: compact stack packing is a calculation over counts.
     // If adding explicit slot positions later, choose one authority, not two ledgers.
-    let slots = this.#instances.size;
+    // A serial exempted by several owners still frees exactly one slot.
+    const exempt = new Set([...this.#exemptions.values()].flatMap(serials => [...serials]));
+    let slots = this.#instances.size - exempt.size;
     for (const [key, count] of this.#stacks) slots += Math.ceil(count / this.#definition(key).maxStack);
     return slots;
+  }
+
+  /**
+   * Read one owner's exemption serials without exposing mutable bookkeeping.
+   * @param {string} source Owner's reserved namespace. @returns {string[]} Detached serials.
+   * @throws {TypeError} Invalid source; an absent source returns an empty array.
+   */
+  capacityExemptions(source) {
+    assertKey(source);
+    return [...(this.#exemptions.get(source) ?? [])];
+  }
+
+  /**
+   * Replace one owner's exemptions as a single capacity-checked proposal.
+   * Ownership stays here; this only changes slot accounting, never stack packing.
+   * Multiple owners may exempt a serial; clearing one must not clear another.
+   * No events are emitted: bridges stage this before publishing their own batch.
+   * Hand-editors: keep the rollback before throwing, and never exempt absent IDs.
+   * @param {string} source Stable owner namespace. @param {string[]} serials Owned unique IDs; [] clears.
+   * @returns {void} No result. @throws {Error} Invalid/duplicate/missing IDs or capacity exceeded; no mutation.
+   */
+  setCapacityExemptions(source, serials) {
+    assertKey(source);
+    if (!Array.isArray(serials)) throw new TypeError('Exemption serials required');
+    const next = new Set();
+    for (const serial of serials) {
+      assertKey(serial);
+      if (!this.#instances.has(serial)) throw new Error('Unknown instance: ' + serial);
+      if (next.has(serial)) throw new Error('Duplicate exemption serial: ' + serial);
+      next.add(serial);
+    }
+    const previous = this.#exemptions;
+    this.#exemptions = new Map(previous);
+    if (next.size) this.#exemptions.set(source, next); else this.#exemptions.delete(source);
+    if (this.#capacity !== null && this.usedCapacity > this.#capacity) {
+      this.#exemptions = previous;
+      throw new RangeError('Inventory capacity exceeded');
+    }
   }
 
   /** @returns {object} Frozen named currency fields, including explicitly set zero balances. */
@@ -184,6 +228,11 @@ export class InventoryLedger {
     // Delete before notifying: synchronous listeners must observe committed state.
     // Never rewind IDs on removal; removed serials must not be reused after a save.
     this.#instances.delete(serial);
+    // Removal retires every exemption; stale identities must never inflate free space.
+    for (const [source, serials] of this.#exemptions) {
+      serials.delete(serial);
+      if (!serials.size) this.#exemptions.delete(source);
+    }
     this.#emit('item.removed', { key: instance.key, count: 1, total: this.count(instance.key), instance });
     return instance;
   }
@@ -253,7 +302,7 @@ export class InventoryLedger {
    * @throws {Error} Invalid injected generator snapshot (generator must follow core contract). */
   snapshot() {
     // Detach even frozen instance data so save editors cannot affect the running ledger.
-    return copyData({ version: 1, capacity: this.#capacity, ...this.list(), counters: this.counters, identity: this.#ids.snapshot() });
+    return copyData({ version: 2, exemptions: [...this.#exemptions].map(([source, serials]) => [source, [...serials]]), capacity: this.#capacity, ...this.list(), counters: this.counters, identity: this.#ids.snapshot() });
   }
 
   /**
@@ -265,7 +314,7 @@ export class InventoryLedger {
    */
   static restore(snapshot, { registry, events }) {
     const state = copyData(snapshot);
-    if (!state || state.version !== 1 || !Array.isArray(state.stacks) || !Array.isArray(state.instances)
+    if (!state || ![1, 2].includes(state.version) || !Array.isArray(state.stacks) || !Array.isArray(state.instances)
       || !state.counters || typeof state.counters !== 'object' || Array.isArray(state.counters)
       || !state.identity || !Object.hasOwn(state, 'capacity')) throw new TypeError('Invalid ledger snapshot');
     // Rebuild off to the side: malformed saves never alter an existing ledger or
@@ -291,6 +340,25 @@ export class InventoryLedger {
         || number >= state.identity.nextSerial || ledger.#instances.has(serial)) throw new Error('Invalid snapshot serial: ' + serial);
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Invalid instance data');
       ledger.#instances.set(serial, freezeData({ key, serial, data }));
+    }
+    // Load every source before checking capacity: a valid save may own more
+    // instances than pack slots, with their exemptions supplied by different owners.
+    if (state.version === 1 && Object.hasOwn(state, 'exemptions')) throw new TypeError('Invalid legacy exemptions');
+    if (state.version === 2) {
+      if (!Array.isArray(state.exemptions)) throw new TypeError('Invalid snapshot exemptions');
+      for (const pair of state.exemptions) {
+        if (!Array.isArray(pair) || pair.length !== 2) throw new TypeError('Invalid exemption entry');
+        const [source, serials] = pair;
+        assertKey(source);
+        if (ledger.#exemptions.has(source) || !Array.isArray(serials) || !serials.length) throw new Error('Invalid exemption source');
+        const ids = new Set();
+        for (const serial of serials) {
+          assertKey(serial);
+          if (!ledger.#instances.has(serial) || ids.has(serial)) throw new Error('Invalid exemption serial');
+          ids.add(serial);
+        }
+        ledger.#exemptions.set(source, ids);
+      }
     }
     for (const [name, value] of Object.entries(state.counters)) {
       assertKey(name);
