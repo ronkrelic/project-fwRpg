@@ -11,8 +11,14 @@
  * One coordinator owns the reserved effect: modifier namespace on its targets.
  * Targets are an injected Map of stable game identities to StatBlocks; identity
  * resolution is not targeting rules. No range, team, damage or healing logic lives
- * here. Costs await a future resource-pool authority; max stats are not pools.
- * Do not add costs by subtracting stat bases: a later pool seam must own spending.
+ * here. Optional costs belong to the injected PoolSystem, never stat bases.
+ * Costs use {pool, amount}, distinct pools, paid by self only. Every effect and
+ * numeric replacement preflights before spending. PoolSystem.pay installs ALL
+ * currents, commits this cast, then emits pool/cost events. A failed preflight
+ * spends nothing; callback exceptions roll currents back without cost events.
+ * As before, observers must not mutate linked authorities during commits.
+ * No-cost casts take the unchanged commit path and require no pool service.
+ * Tick abilities then pools explicitly; activation does not regenerate pools.
  *
  * Save only between operations: tick/snapshot this coordinator FIRST, then save
  * all target StatBlocks and the clock epoch together. The core clock has no
@@ -66,12 +72,21 @@ function effectDefinition(data) {
 }
 /** Validate applications, deliberately deferring effect lookup until use. */
 function abilityDefinition(data) {
-  fields(data, ['key', 'name', 'applications', 'cooldown', 'metadata'], ['key', 'name', 'applications', 'cooldown']);
+  fields(data, ['key', 'name', 'applications', 'cooldown', 'costs', 'metadata'], ['key', 'name', 'applications', 'cooldown']);
   assertKey(data.key); assertKey(data.name); time(data.cooldown);
   if (!Array.isArray(data.applications) || !data.applications.length) throw new TypeError('Ability applications required');
   for (const app of data.applications) {
     fields(app, ['effect', 'to']); assertKey(app.effect);
     if (!['self', 'targets'].includes(app.to)) throw new TypeError('Application to must be self or targets');
+  }
+  if (data.costs !== undefined) {
+    if (!Array.isArray(data.costs)) throw new TypeError('Ability costs array required');
+    const pools = new Set();
+    for (const cost of data.costs) {
+      fields(cost, ['pool', 'amount']); assertKey(cost.pool); time(cost.amount);
+      if (pools.has(cost.pool)) throw new Error('Duplicate cost pool: ' + cost.pool);
+      pools.add(cost.pool);
+    }
   }
   return data;
 }
@@ -98,15 +113,15 @@ export function registerAbility(registry, data) {
 
 /** Lifetime/cooldown coordinator; never a second numeric authority. */
 export class AbilitySystem {
-  #effects; #abilities; #targets; #self; #clock; #events; #ids;
+  #effects; #abilities; #targets; #self; #clock; #events; #ids; #pools;
   #active = []; #cooldowns = new Map(); #busy = false;
   /**
    * Link authorities without taking ownership of target identities or stat bases.
    * @param {object} services effects/abilities registries, targets Map, self identity,
-   * clock, events and dedicated SerialIdGenerator (do not share that allocator).
+   * clock, events, optional pools coordinator and dedicated SerialIdGenerator (do not share that allocator).
    * @returns {AbilitySystem} Empty coordinator. @throws {Error} Missing/invalid services.
    */
-  constructor({ effects, abilities, targets, self, clock, events, ids }) {
+  constructor({ effects, abilities, targets, self, clock, events, ids, pools }) {
     if (!effects?.get || !abilities?.get || !clock?.now || !events?.publish) throw new TypeError('Ability services required');
     if (!(targets instanceof Map) || !(ids instanceof SerialIdGenerator)) throw new TypeError('Targets Map and SerialIdGenerator required');
     assertKey(self);
@@ -118,6 +133,8 @@ export class AbilitySystem {
     }
     if (!targets.has(self)) throw new Error('Self target missing');
     this.#effects = effects; this.#abilities = abilities; this.#targets = new Map(targets);
+    if (pools !== undefined && typeof pools.pay !== 'function') throw new TypeError('Pool coordinator required');
+    this.#pools = pools;
     this.#self = self; this.#clock = clock; this.#events = events; this.#ids = ids;
     this.#now();
   }
@@ -183,10 +200,18 @@ export class AbilitySystem {
           if (collision) throw new Error('Effect source collision: ' + item.source);
         }
       }
-      this.#active = plan.active; this.#cooldowns = plan.cooldowns; this.#ids = plan.ids;
-      for (const { block, removed, added } of changes) block.replaceModifiers(removed, added);
-      for (const [topic, payload] of plan.events) this.#events.publish(topic, freezeData(payload));
-      return result;
+      // Keep the no-cost commit behavior intact; payment wraps only costed casts.
+      const commit = () => {
+        this.#active = plan.active; this.#cooldowns = plan.cooldowns; this.#ids = plan.ids;
+        for (const { block, removed, added } of changes) block.replaceModifiers(removed, added);
+        for (const [topic, payload] of plan.events) this.#events.publish(topic, freezeData(payload));
+        return result;
+      };
+      if (plan.costs?.length) {
+        if (!this.#pools) throw new Error('Ability costs require pool coordinator');
+        return this.#pools.pay(this.#self, plan.costs, 'ability:' + plan.abilityKey, commit);
+      }
+      return commit();
     } finally { this.#busy = false; }
   }
   /** Stage one application. Policies coalesce by effect key and target, not caster. */
@@ -268,6 +293,7 @@ export class AbilitySystem {
       if (new Set(targets).size !== targets.length) throw new TypeError('Distinct targets required');
       for (const target of targets) this.#target(target);
       if ((plan.cooldowns.get(key) ?? -Infinity) > plan.now) throw new Error('Ability on cooldown: ' + key);
+      plan.costs = def.costs; plan.abilityKey = key;
       const sources = [];
       for (const app of def.applications) {
         const recipients = app.to === 'self' ? [this.#self] : targets;
