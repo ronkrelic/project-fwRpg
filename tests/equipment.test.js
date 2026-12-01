@@ -205,7 +205,7 @@ test('full pack rejects unequip atomically but permits a one-for-one swap', () =
   assert.equal(c.ledger.usedCapacity, 1);
   assert.deepEqual(c.ledger.capacityExemptions('equipment'), [b.serial]);
   // The ledger must restore before equipment even though it owns two items in one slot.
-  const ledger = InventoryLedger.restore(c.ledger.snapshot(), c);
+  const ledger = InventoryLedger.restore(c.ledger.snapshot(), { registry: c.items, events: c.events });
   const stats = StatBlock.restore(c.stats.snapshot(), { registry: c.statRegistry, events: c.events });
   const loadout = EquipmentLoadout.restore(c.loadout.snapshot(), { ...c, ledger, stats });
   assert.equal(ledger.usedCapacity, 1); assert.equal(loadout.get('hand'), b.serial);
