@@ -56,7 +56,7 @@ test('registration rejects malformed/unknown fields and freezes detached JSON', 
   assert.throws(() => effect(c, 'bad', { maxStacks: 2 }), /maxStacks/);
   const base = { key: 'cast', name: 'Cast', cooldown: 1, applications: [{ effect: 'later', to: 'self' }] };
   registerAbility(c.abilities, base);
-  for (const patch of [{ costs: [] }, { cooldown: -1 }, { cooldown: Infinity }, { applications: [] },
+  for (const patch of [{ costs: null }, { cooldown: -1 }, { cooldown: Infinity }, { applications: [] },
     { applications: [{ effect: '', to: 'self' }] }, { applications: [{ effect: 'a', to: 'enemy' }] },
     { applications: [{ effect: 'a', to: 'self', typo: true }] }]) {
     assert.throws(() => registerAbility(c.abilities, { ...base, key: 'bad', ...patch }));
