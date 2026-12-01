@@ -10,7 +10,7 @@ export class SeededRandom {
    * @param {number} seed Uint32, including zero. @returns {SeededRandom} New generator.
    * @throws {RangeError} Invalid seed.
    */
-  constructor(seed) { this.restore(seed); }
+  constructor(seed) { /* Use one validation path for fresh seeds and saved states. */ this.restore(seed); }
   /** Advance exactly once. @returns {number} Sample in [0, 1). @throws {Error} None. */
   next() {
     // Coerce to uint32 after advancing. The mix sequence is the algorithm, not balancing data.
@@ -21,7 +21,7 @@ export class SeededRandom {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   }
   /** Read without consuming a sample. @returns {number} Replay state. @throws {Error} None. */
-  snapshot() { return this.#state; }
+  snapshot() { /* Reading state must not consume randomness. */ return this.#state; }
   /**
    * Resume before requesting more samples.
    * @param {number} state Saved uint32. @returns {void} No result.
