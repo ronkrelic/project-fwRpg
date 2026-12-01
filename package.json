@@ -1,0 +1,13 @@
+{
+  "name": "project-fwrpg",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless RPG framework foundation",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
