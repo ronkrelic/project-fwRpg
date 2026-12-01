@@ -329,3 +329,43 @@ test('a bad custom random cannot install half an encounter or emit partial event
   assert.throws(() => begin(c), /sample/); assert.equal(calls, 2);
   assert.deepEqual(c.system.snapshot(), { encounter: null }); assert.equal(c.seen.length, 0);
 });
+
+
+test('revived removed sides can wait without turns; restore preserves that seam', () => {
+  const c = setup(); begin(c); down(c, 'd', 'a'); c.system.advanceTurn();
+  // These actors remain removed even after revival. Both sides are still alive
+  // when the last scheduled actors fall; neither side has earned a victory.
+  for (const id of ['d', 'a']) c.pools.heal(id, 'health', 10, 'test');
+  down(c, 'c', 'b'); const turns = topic(c, 'turn').length;
+  const state = c.system.advanceTurn();
+  assert.equal(state.active, true); assert.equal(state.ended, false);
+  assert.deepEqual(state.order, []); assert.deepEqual(state.removed, ['d', 'a', 'c', 'b']);
+  assert.equal(state.turnIndex, null); assert.equal(state.whoseTurn, null);
+  assert.equal(c.system.whoseTurn(), null); assert.equal(state.endReason, null);
+  assert.equal(topic(c, 'turn').length, turns); assert.equal(topic(c, 'round').length, 0);
+  assert.equal(topic(c, 'combatantDown').length, 4);
+  const count = c.seen.length; const saved = c.system.snapshot();
+  const restored = EncounterSystem.restore(saved, { ...c.services, combatants: bindings(c) });
+  assert.deepEqual(restored.snapshot(), saved); assert.deepEqual(restored.currentState(), state);
+  assert.deepEqual(restored.advanceTurn(), state); assert.equal(c.seen.length, count);
+  assert.deepEqual(c.system.advanceTurn(), state); assert.equal(c.seen.length, count);
+  // An explicit game-owned ending remains available while no turns are scheduled.
+  assert.deepEqual(restored.end('cutscene').endReason, { type: 'explicit', reason: 'cutscene' });
+  down(c, 'd');
+  assert.deepEqual(c.system.advanceTurn().endReason, { type: 'sideVictory', side: 'party' });
+  assert.equal(topic(c, 'combatantDown').length, 4);
+});
+
+test('two coordinators can share live services without sharing turn state', () => {
+  const c = setup(); const other = new EncounterSystem({ ...c.services, random: new SeededRandom(1) });
+  begin(c); other.begin('fight', c.combatants);
+  c.system.advanceTurn(); assert.equal(c.system.whoseTurn(), 'a'); assert.equal(other.whoseTurn(), 'd');
+  down(c, 'd');
+  // Both see the same authoritative depletion, but reconcile their own orders
+  // and cursors independently. A shared pool must never imply a shared fight.
+  assert.equal(other.advanceTurn().whoseTurn, 'a');
+  assert.equal(c.system.advanceTurn().whoseTurn, 'c');
+  assert.deepEqual(other.currentState().removed, ['d']);
+  assert.deepEqual(c.system.currentState().removed, ['d']);
+  c.system.end('fled'); assert.equal(other.currentState().active, true);
+});
