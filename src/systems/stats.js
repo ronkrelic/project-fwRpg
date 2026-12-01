@@ -182,6 +182,38 @@ export class StatBlock {
   }
 
   /**
+   * Replace explicit modifier recipes as one validated stat-authority transaction.
+   * Equipment swaps need this seam: remove-then-apply can overflow halfway through
+   * or expose an intermediate number. No identities are allocated here.
+   * @param {string[]} removeIds Exact recipes to remove; missing IDs are harmless.
+   * @param {object[]} inputs Complete recipes with explicit IDs and source tags.
+   * @returns {void} No result; publishes normal stat.changed notifications.
+   * @throws {Error} Invalid/duplicate/reserved IDs, invalid effects or overflow.
+   */
+  replaceModifiers(removeIds, inputs) {
+    if (!Array.isArray(removeIds) || !Array.isArray(inputs)) throw new TypeError('Modifier arrays required');
+    const modifiers = new Map(this.#modifiers);
+    const keys = [];
+    for (const id of removeIds) {
+      assertKey(id);
+      const old = modifiers.get(id);
+      if (old) keys.push(...old.effects.map(effect => effect.key));
+      modifiers.delete(id);
+    }
+    const prefix = this.#ids.snapshot().prefix + ':';
+    for (const input of inputs) {
+      const mod = this.#modifier(input);
+      if (mod.id.startsWith(prefix)) throw new Error('Reserved modifier ID prefix');
+      if (modifiers.has(mod.id)) throw new Error('Duplicate modifier: ' + mod.id);
+      modifiers.set(mod.id, mod);
+      keys.push(...mod.effects.map(effect => effect.key));
+    }
+    // #commit computes every affected value before the first authoritative write.
+    // Keep arithmetic here, never in equipment or other consuming systems.
+    this.#commit(this.#bases, modifiers, keys, 'modifiers.replaced');
+  }
+
+  /**
    * Remove one recipe by ID; missing IDs are a harmless no-op.
    * @param {string} id Modifier identity. @returns {boolean} Whether removed.
    * @throws {TypeError} Invalid ID.
