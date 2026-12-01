@@ -219,6 +219,25 @@ export class StatBlock {
    * @throws {Error} Invalid/duplicate/reserved IDs, invalid effects or overflow.
    */
   replaceModifiers(removeIds, inputs) {
+    const { modifiers, keys } = this.#replacement(removeIds, inputs);
+    this.#commit(this.#bases, modifiers, keys, 'modifiers.replaced');
+  }
+
+  /**
+   * Preflight a modifier transaction without allocating, mutating or publishing.
+   * Multi-target abilities need every block checked before committing the first.
+   * This is not a reservation: observers must not mutate linked blocks during
+   * the subsequent commits. Keep all numeric rules inside this authority.
+   * @param {string[]} removeIds Exact recipes to remove. @param {object[]} inputs New recipes.
+   * @returns {void} No result. @throws {Error} Same recipe/overflow errors as replaceModifiers.
+   */
+  validateModifierChanges(removeIds, inputs) {
+    const { modifiers, keys } = this.#replacement(removeIds, inputs);
+    for (const key of new Set(keys)) this.#compute(key, this.#bases, modifiers);
+  }
+
+  /** Build a detached candidate for both preflight and commit, with no side effects. */
+  #replacement(removeIds, inputs) {
     if (!Array.isArray(removeIds) || !Array.isArray(inputs)) throw new TypeError('Modifier arrays required');
     const modifiers = new Map(this.#modifiers);
     const keys = [];
@@ -236,9 +255,8 @@ export class StatBlock {
       modifiers.set(mod.id, mod);
       keys.push(...mod.effects.map(effect => effect.key));
     }
-    // #commit computes every affected value before the first authoritative write.
-    // Keep arithmetic here, never in equipment or other consuming systems.
-    this.#commit(this.#bases, modifiers, keys, 'modifiers.replaced');
+    // Shared candidate construction keeps validation and commit rules identical.
+    return { modifiers, keys }; 
   }
 
   /**
