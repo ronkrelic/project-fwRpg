@@ -178,6 +178,8 @@ test('snapshot restores remaining time/cooldown at another epoch without double-
   const events = new EventBus(); const seen = []; events.subscribe('stat.changed', e => seen.push(e));
   events.subscribe('effect.applied', e => seen.push(e)); events.subscribe('ability.activated', e => seen.push(e));
   const targets = new Map([...c.targets].map(([key, block]) => [key, StatBlock.restore(block.snapshot(), { registry: c.registry, events })]));
+  // StatBlock.restore publishes its own base events; isolate this coordinator's contract.
+  seen.length = 0;
   const clock = new ManualClock(1000);
   const restored = AbilitySystem.restore(saved, { ...c, targets, clock, events });
   assert.deepEqual(restored.snapshot(), saved); assert.equal(seen.length, 0);
@@ -210,4 +212,28 @@ test('lifecycle reentrancy is isolated by EventBus and cannot duplicate effects'
     try { c.system.apply('boost'); } catch (error) { errors.push(error); }
   });
   c.system.apply('boost'); assert.equal(errors.length, 1); assert.equal(c.system.list().length, 1);
+});
+
+test('cast accepts explicitly supplied registered StatBlocks as well as identities', () => {
+  const c = setup(); effect(c); ability(c);
+  c.system.activate('rally', [c.friend]);
+  assert.equal(c.friend.get('power'), 15);
+  const d = setup(); effect(d); ability(d, { cooldown: 0, applications: [{ effect: 'boost', to: 'self' }] });
+  d.system.activate('rally'); d.system.activate('rally');
+  assert.equal(d.system.list().length, 1); assert.equal(d.system.cooldownRemaining('rally'), 0);
+});
+
+test('restore detects a conflicting recipe, preserves allocator high-water and emits no lifecycle events', () => {
+  const c = setup(); effect(c); effect(c, 'second');
+  const first = c.system.apply('boost'); c.system.remove(first);
+  const second = c.system.apply('second'); const saved = c.system.snapshot();
+  const restored = AbilitySystem.restore(saved, c);
+  assert.equal(restored.remove(second), true);
+  assert.equal(restored.apply('boost'), 'effect:status:3');
+  const fresh = setup(); effect(fresh); fresh.system.apply('boost');
+  const state = fresh.system.snapshot(); const source = state.instances[0].source;
+  fresh.hero.replaceModifiers([source], [{ id: source, source, effects: [{ key: 'power', type: 'flat', value: 99 }] }]);
+  const before = fresh.hero.snapshot(); const count = fresh.seen.length;
+  assert.throws(() => AbilitySystem.restore(state, fresh), /conflicting/);
+  assert.deepEqual(fresh.hero.snapshot(), before); assert.equal(fresh.seen.length, count);
 });
