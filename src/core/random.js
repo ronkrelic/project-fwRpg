@@ -1,20 +1,34 @@
+/**
+ * Deterministic randomness boundary for gameplay and replay. Persist the uint32 state with its consuming system. Mulberry32 is not for security. Constants, bit coercions and operation order define the replay sequence; changing them breaks saved replay compatibility.
+ * @module core/random
+ */
 /** Reproducible Mulberry32 generator; not suitable for cryptography. */
 export class SeededRandom {
   #state;
-  /** @param {number} seed Unsigned 32-bit integer, including zero. */
+  /**
+   * Construct with the same validation used by replay restore.
+   * @param {number} seed Uint32, including zero. @returns {SeededRandom} New generator.
+   * @throws {RangeError} Invalid seed.
+   */
   constructor(seed) { this.restore(seed); }
-  /** @returns {number} Next sample in [0, 1). */
+  /** Advance exactly once. @returns {number} Sample in [0, 1). @throws {Error} None. */
   next() {
+    // Coerce to uint32 after advancing. The mix sequence is the algorithm, not balancing data.
     this.#state = (this.#state + 0x6D2B79F5) >>> 0;
     let value = this.#state;
     value = Math.imul(value ^ (value >>> 15), value | 1);
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   }
-  /** @returns {number} State to persist for replay. */
+  /** Read without consuming a sample. @returns {number} Replay state. @throws {Error} None. */
   snapshot() { return this.#state; }
-  /** @param {number} state Previously saved unsigned 32-bit state. */
+  /**
+   * Resume before requesting more samples.
+   * @param {number} state Saved uint32. @returns {void} No result.
+   * @throws {RangeError} Invalid state; the previous state is unchanged.
+   */
   restore(state) {
+    // Validate before assignment so a bad save cannot corrupt a working generator.
     if (!Number.isInteger(state) || state < 0 || state > 0xFFFFFFFF) throw new RangeError('Seed must be a uint32');
     this.#state = state;
   }
