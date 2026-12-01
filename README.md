@@ -15,7 +15,7 @@ Designed and Made by Relic & Ember Studios
 
 ## Status
 
-Phase 0: foundation. Only core plumbing and its tests exist. Gameplay systems follow later, before rendering. No UI, HTML, or Pages deployment is included.
+First gameplay system: the headless item and inventory ledger is implemented and tested on the Phase 0 core. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
 
 ## Run tests
 
