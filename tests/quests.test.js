@@ -189,15 +189,17 @@ test('unexpected late failure preserves paid cursor; restoring then retrying nev
   // The probe is always a normal InventoryLedger. This fault-injected real ledger
   // models an unexpected failure after preflight, not a capacity rule reimplementation.
   class FailingLedger extends InventoryLedger {
-    fail = true;
-    add(key, amount) { if (key === 'token' && this.fail) throw new Error('Injected late failure'); return super.add(key, amount); }
+    // Private fields remain legal when the base freezes its public surface.
+    #fail = true;
+    setFailure(value) { this.#fail = value; }
+    add(key, amount) { if (key === 'token' && this.#fail) throw new Error('Injected late failure'); return super.add(key, amount); }
   }
   const c = setup(null, FailingLedger); registerQuest(c.registry, quest()); finish(c);
   assert.throws(() => c.log.claim('journey'), /Injected late failure/);
   assert.equal(c.leveling.xp, 12); assert.equal(c.ledger.count('herb'), 2); assert.equal(c.ledger.currency('gold'), 3);
   assert.equal(c.log.snapshot().completed[0].paid, 3); assert.equal(c.log.snapshot().completed[0].claimed, false);
   assert.equal(c.seen.filter(([topic]) => topic === 'quest.claimed').length, 0);
-  c.log = QuestLog.restore(c.log.snapshot(), c.services); c.ledger.fail = false; c.log.claim('journey');
+  c.log = QuestLog.restore(c.log.snapshot(), c.services); c.ledger.setFailure(false); c.log.claim('journey');
   assert.equal(c.leveling.xp, 12); assert.equal(c.ledger.count('herb'), 2); assert.equal(c.ledger.currency('gold'), 5);
 });
 
@@ -222,12 +224,13 @@ test('exact quest events and immutable payloads describe the completed transitio
 
 test('no hidden progression wiring and callbacks cannot reenter mutations or save', () => {
   const c = setup(); registerQuest(c.registry, quest());
+  let rejected = 0;
   c.events.subscribe('quest.started', () => {
-    assert.throws(() => c.log.progress('journey', 'herbs'), /in progress/);
-    assert.throws(() => c.log.abandon('journey'), /in progress/);
-    assert.throws(() => c.log.snapshot(), /in progress/);
+    for (const action of [() => c.log.progress('journey', 'herbs'), () => c.log.abandon('journey'), () => c.log.snapshot()]) {
+      try { action(); } catch (error) { if (/in progress/.test(error.message)) rejected++; }
+    }
   });
-  c.log.start('journey'); c.events.publish('enemy.defeated', { count: 999 });
+  c.log.start('journey'); assert.equal(rejected, 3); c.events.publish('enemy.defeated', { count: 999 });
   assert.equal(c.log.objectiveProgress('journey', 'herbs').current, 0);
   // EventBus isolates callback assertions, so independently record what happened.
   let blocked = 0;
@@ -285,4 +288,34 @@ test('empty rewards need no payout services and capped XP stays owned by LevelSt
   const capped = quest('capped'); capped.rewards = [{ type: 'xp', amount: 1000 }];
   for (const stage of capped.stages) delete stage.rewards;
   registerQuest(c.registry, capped); finish(c, 'capped'); c.log.claim('capped'); assert.equal(c.leveling.xp, 100);
+});
+
+
+test('capacity-exempt worn instances remain exempt during the reward probe', () => {
+  const c = setup(2); const sword = c.ledger.create('sword');
+  c.ledger.setCapacityExemptions('equipment', [sword.serial]);
+  registerQuest(c.registry, quest()); finish(c); c.log.claim('journey');
+  assert.equal(c.ledger.usedCapacity, 2);
+  assert.deepEqual(c.ledger.capacityExemptions('equipment'), [sword.serial]);
+});
+
+test('special keys stay ordinary identifiers in progress and snapshots', () => {
+  const c = setup(); const data = quest('__proto__'); data.stages[0].key = 'constructor';
+  data.stages[0].objectives[0].key = '__proto__'; registerQuest(c.registry, data);
+  c.log.start('__proto__'); c.log.progress('__proto__', '__proto__');
+  const restored = QuestLog.restore(c.log.snapshot(), c.services);
+  assert.equal(restored.objectiveProgress('__proto__', '__proto__').current, 1);
+});
+
+test('missing reward services error only at claim; zero-dependency quests still work', () => {
+  const c = setup(); registerQuest(c.registry, quest());
+  c.log = new QuestLog({ registry: c.registry, events: c.events }); finish(c);
+  assert.throws(() => c.log.claim('journey'), /LevelState/);
+  c.log.setRewardServices({ leveling: c.leveling });
+  assert.throws(() => c.log.claim('journey'), /ledger and item registry/);
+  assert.equal(c.leveling.xp, 0);
+  c.log.setRewardServices(c.services); c.log.claim('journey');
+  assert.throws(() => new QuestLog({ registry: c.registry }), /required/);
+  assert.throws(() => c.log.setRewardServices({ ledger: {} }), /InventoryLedger/);
+  assert.throws(() => c.log.setRewardServices({ leveling: {} }), /LevelState/);
 });
