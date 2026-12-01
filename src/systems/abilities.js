@@ -250,14 +250,22 @@ export class AbilitySystem {
   }
   /**
    * Cast all applications after preflighting every target; failure spends no cooldown.
-   * @param {string} key Ability key. @param {string[]} targets Explicit identities for targets applications.
+   * @param {string} key Ability key. @param {Array<string|StatBlock>} targets Explicit registered blocks or identities.
    * @returns {object} Frozen activation payload. @throws {Error} Cooldown, missing targets or invalid effect/stat.
    */
   activate(key, targets = []) {
     this.tick();
     return this.#change(plan => {
       const def = this.#definition(this.#abilities, key, abilityDefinition);
-      if (!Array.isArray(targets) || new Set(targets).size !== targets.length) throw new TypeError('Distinct targets required');
+      if (!Array.isArray(targets)) throw new TypeError('Targets array required');
+      // A game may pass blocks directly; persist stable identities, never object references.
+      targets = targets.map(target => {
+        if (!(target instanceof StatBlock)) return target;
+        const entry = [...this.#targets].find(([, block]) => block === target);
+        if (!entry) throw new Error('Unregistered target StatBlock');
+        return entry[0];
+      });
+      if (new Set(targets).size !== targets.length) throw new TypeError('Distinct targets required');
       for (const target of targets) this.#target(target);
       if ((plan.cooldowns.get(key) ?? -Infinity) > plan.now) throw new Error('Ability on cooldown: ' + key);
       const sources = [];
