@@ -161,3 +161,22 @@ test('malformed restores reject before any notification', () => {
     assert.deepEqual(c.block.snapshot(), original);
   }
 });
+
+
+test('base reads and ordered preflight leave bases, recipes and events untouched', () => {
+  // Use a small standalone fixture so this seam remains independent of leveling.
+  const registry = new DefinitionRegistry(); registerStat(registry, { key: 'power', name: 'Power', base: 10 });
+  const events = new EventBus(); const seen = [];
+  events.subscribe('stat.changed', payload => seen.push(payload));
+  const stats = new StatBlock({ registry, events, ids: new SerialIdGenerator('preview'), keys: ['power'] });
+  stats.applyModifier({ id: 'double', source: 'test', effects: [{ key: 'power', type: 'percent', value: 100 }] });
+  const before = stats.snapshot(); const count = seen.length;
+  assert.equal(stats.getBase('power'), 10); assert.equal(stats.get('power'), 20);
+  stats.validateBaseChanges([{ key: 'power', value: 12 }, { key: 'power', value: 15 }]);
+  for (const changes of [null, [null], [{ key: 'missing', value: 1 }], [{ key: 'power', value: Infinity }],
+    [{ key: 'power', value: 12 }, { key: 'power', value: Number.MAX_VALUE }]]) {
+    assert.throws(() => stats.validateBaseChanges(changes));
+  }
+  assert.throws(() => stats.getBase('missing'), /Unknown/);
+  assert.deepEqual(stats.snapshot(), before); assert.equal(seen.length, count);
+});
