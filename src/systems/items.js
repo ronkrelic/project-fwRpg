@@ -53,6 +53,7 @@ export function registerItem(registry, definition) {
  * No clock or random source is needed: these operations are deterministic.
  */
 export class InventoryLedger {
+  #exchanging = false;
   #registry;
   #events;
   #ids;
@@ -295,6 +296,47 @@ export class InventoryLedger {
     // Reuse the set path so debits, credits and absolute assignments share validation/events.
     if (!Number.isSafeInteger(delta)) throw new RangeError('Invalid currency delta');
     return this.setCurrency(name, this.currency(name) + delta);
+  }
+
+  /**
+   * Query the ledger's authoritative item kind without exposing its registry.
+   * @param {string} key Registered item key. @returns {boolean} Stackable kind.
+   * @throws {Error} Unknown key or invalid definition; no mutation or events.
+   */
+  isStackable(key) { return this.#definition(key).stackable; }
+
+  /**
+   * Exchange stack units and one currency counter as one ledger commit.
+   * A disposable ledger executes the real add/remove/changeCurrency operations;
+   * only their validated result is installed. No capacity arithmetic is copied.
+   * Observers see BOTH final balances even in the first ordinary ledger event.
+   * Hand-editors: keep all fallible work before the map assignments. Synchronous
+   * observers may read, but must not mutate linked authorities during publication.
+   * @param {string} key Stackable item key. @param {number} count Signed nonzero units.
+   * @param {string} currency Counter key. @param {number} delta Signed currency change.
+   * @returns {void} No result; publishes ordinary item then currency events once.
+   * @throws {Error} Invalid quantity/type, capacity, overdraft, overflow or reentry;
+   * rejected exchanges change nothing and publish nothing.
+   */
+  exchangeStack(key, count, currency, delta) {
+    if (this.#exchanging) throw new Error('Ledger exchange already in progress');
+    if (!Number.isSafeInteger(count) || count === 0) throw new RangeError('Invalid exchange count');
+    this.#exchanging = true;
+    try {
+      const notifications = [];
+      const draft = InventoryLedger.restore(this.snapshot(), {
+        registry: this.#registry,
+        events: { publish(topic, payload) { notifications.push([topic, payload]); return []; } }
+      });
+      // Restore is staging, not a real replacement notification.
+      notifications.length = 0;
+      if (count > 0) draft.add(key, count);
+      else draft.remove(key, -count);
+      draft.changeCurrency(currency, delta);
+      this.#stacks = draft.#stacks;
+      this.#counters = draft.#counters;
+      for (const [topic, payload] of notifications) this.#emit(topic, payload);
+    } finally { this.#exchanging = false; }
   }
 
   /** @returns {object} Isolated JSON snapshot for any StorageAdapter. Definitions stay in the registry.
