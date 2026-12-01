@@ -34,5 +34,5 @@ export class SerialIdGenerator {
    * @returns {{prefix: string, nextSerial: number}} Persist alongside owning instance state.
    * @throws {Error} None. Resume by passing both fields to the constructor.
    */
-  snapshot() { return { prefix: this.#prefix, nextSerial: this.#next }; }
+  snapshot() { /* Return data, not a mutable generator reference. */ return { prefix: this.#prefix, nextSerial: this.#next }; }
 }
