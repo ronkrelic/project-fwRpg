@@ -12,12 +12,14 @@ import { SerialIdGenerator } from '../core/identity.js';
 
 /** Require an integer quantity without precision loss. */
 function quantity(value, minimum = 1) {
+  // Safe integers prevent silent rounding in counts, balances and capacity arithmetic.
   if (!Number.isSafeInteger(value) || value < minimum) throw new RangeError('Invalid quantity');
   return value;
 }
 
 /** Validate item data; registration and unknown-key errors belong to the registry. */
 function validateDefinition(definition) {
+  // Validate only system-owned fields; arbitrary additional JSON fields belong to the game.
   assertKey(definition.key);
   assertKey(definition.name);
   if (typeof definition.stackable !== 'boolean') throw new TypeError('Item stackable must be boolean');
@@ -56,7 +58,7 @@ export class InventoryLedger {
   #instances = new Map();
   #counters = new Map();
 
-  /** @param {{registry: object, events: object, ids: object, capacity?: number|null}} options Inject core services. *
+  /** @param {{registry: object, events: object, ids: object, capacity?: number|null}} options Inject core services.
    * Construct an empty ledger. Dependencies are mandatory; capacity is null or a nonnegative safe integer.
    * @throws {TypeError|RangeError} Missing services or invalid capacity. */
   constructor({ registry, events, ids, capacity = null }) {
@@ -83,10 +85,16 @@ export class InventoryLedger {
     return definition;
   }
 
-  #emit(topic, payload) { this.#events.publish(topic, freezeData(copyData(payload))); }
+  #emit(topic, payload) {
+    // Observers receive their own frozen data, never a mutable path into this ledger.
+    this.#events.publish(topic, freezeData(copyData(payload)));
+  }
 
   /** @returns {number|null} Slot limit; null means unlimited. */
-  get capacity() { return this.#capacity; }
+  get capacity() {
+    // The limit is fixed for this ledger; restored ledgers take their saved limit.
+    return this.#capacity;
+  }
 
   /** @returns {number} Occupied slots, independent of currency. */
   get usedCapacity() {
@@ -98,9 +106,12 @@ export class InventoryLedger {
   }
 
   /** @returns {object} Frozen named currency fields, including explicitly set zero balances. */
-  get counters() { return freezeData(Object.fromEntries(this.#counters)); }
+  get counters() {
+    // Object.fromEntries keeps special currency names as own data properties.
+    return freezeData(Object.fromEntries(this.#counters));
+  }
 
-  /** Check whether adding count of a type would fit; invalid input still throws. *
+  /** Check whether adding count of a type would fit; invalid input still throws.
    * @param {string} key Registered item key. @param {number} count Positive safe integer.
    * @returns {boolean} Whether the entire addition fits. @throws {Error} Unknown key or invalid quantity. */
   canAdd(key, count = 1) {
@@ -116,7 +127,7 @@ export class InventoryLedger {
     return this.#capacity === null || this.usedCapacity + extra <= this.#capacity;
   }
 
-  /** Add a stackable count atomically, splitting into derived slots at maxStack. @returns {number} New total. *
+  /** Add a stackable count atomically, splitting into derived slots at maxStack. @returns {number} New total.
    * @param {string} key Stackable key. @param {number} count Positive safe integer.
    * @returns {number} New total. @throws {Error} Unknown/wrong type, invalid quantity, overflow or full capacity. */
   add(key, count = 1) {
@@ -129,7 +140,7 @@ export class InventoryLedger {
     return total;
   }
 
-  /** Create and add one unique instance with isolated arbitrary data. @returns {object} Frozen instance. *
+  /** Create and add one unique instance with isolated arbitrary data. @returns {object} Frozen instance.
    * @param {string} key Unique item key. @param {object} data JSON instance fields (separate from identity).
    * @returns {object} Frozen {key, serial, data}. @throws {Error} Invalid data/type, full capacity or exhausted/duplicate ID. */
   create(key, data = {}) {
@@ -148,7 +159,7 @@ export class InventoryLedger {
     return instance;
   }
 
-  /** Remove a stackable count; insufficient stock throws without changing anything. *
+  /** Remove a stackable count; insufficient stock throws without changing anything.
    * @param {string} key Stackable key. @param {number} count Positive safe integer.
    * @returns {number} Remaining total. @throws {Error} Unknown/wrong type, invalid count or insufficient stock. */
   remove(key, count = 1) {
@@ -163,7 +174,7 @@ export class InventoryLedger {
     return total;
   }
 
-  /** Remove exactly one instance by serial; missing serials throw. @returns {object} Removed instance. *
+  /** Remove exactly one instance by serial; missing serials throw. @returns {object} Removed instance.
    * @param {string} serial Exact generated identity.
    * @returns {object} Removed immutable instance. @throws {Error} Invalid or absent serial. */
   removeInstance(serial) {
@@ -177,34 +188,44 @@ export class InventoryLedger {
     return instance;
   }
 
-  /** @returns {number} Total units of a registered type, zero if absent. *
+  /** @returns {number} Total units of a registered type, zero if absent.
    * @param {string} key Registered key. @returns {number} Units, not slots.
    * @throws {Error} Unknown or invalid definition. */
   count(key) {
     if (this.#definition(key).stackable) return this.#stacks.get(key) ?? 0;
+    // Unique totals are derived from the instance map, never maintained as a second counter.
     let count = 0;
     for (const instance of this.#instances.values()) if (instance.key === key) count++;
     return count;
   }
 
-  /** @returns {object|undefined} Immutable instance, or undefined if absent. *
+  /** @returns {object|undefined} Immutable instance, or undefined if absent.
    * @param {string} serial Exact identity. @returns {object|undefined} Frozen instance or no match.
    * @throws {TypeError} Empty/nonstring serial. */
-  getInstance(serial) { assertKey(serial); return this.#instances.get(serial); }
+  getInstance(serial) {
+    // Returning the stored instance is safe because creation and restore deep-freeze it.
+    assertKey(serial);
+    return this.#instances.get(serial);
+  }
 
-  /** @returns {object} Immutable count records and instances, in insertion order. *
+  /** @returns {object} Immutable count records and instances, in insertion order.
    * @returns {{stacks: object[], instances: object[]}} Deeply frozen view; not a live mutable collection.
    * @throws {Error} None for a valid ledger. */
   list() {
+    // Fresh containers plus frozen records prevent callers from editing collection state.
     return freezeData({ stacks: [...this.#stacks].map(([key, count]) => ({ key, count })), instances: [...this.#instances.values()] });
   }
 
-  /** @returns {number} Named currency balance, zero if not yet set. *
+  /** @returns {number} Named currency balance, zero if not yet set.
    * @param {string} name Currency name. @returns {number} Nonnegative safe integer, zero if absent.
    * @throws {TypeError} Invalid name. */
-  currency(name) { assertKey(name); return this.#counters.get(name) ?? 0; }
+  currency(name) {
+    // Reading an absent currency returns zero without creating a counter or emitting an event.
+    assertKey(name);
+    return this.#counters.get(name) ?? 0;
+  }
 
-  /** Set a nonnegative integer balance; currency is not an item and occupies no slots. *
+  /** Set a nonnegative integer balance; currency is not an item and occupies no slots.
    * @param {string} name Currency name. @param {number} value Nonnegative safe integer.
    * @returns {number} Balance. @throws {Error} Invalid name or value; no state change on error. */
   setCurrency(name, value) {
@@ -218,18 +239,20 @@ export class InventoryLedger {
     return value;
   }
 
-  /** Credit or debit a named balance; overdrafts and unsafe integers throw. *
+  /** Credit or debit a named balance; overdrafts and unsafe integers throw.
    * @param {string} name Currency name. @param {number} delta Signed safe integer.
    * @returns {number} New balance. @throws {Error} Invalid delta, overdraft or overflow. */
   changeCurrency(name, delta) {
+    // Reuse the set path so debits, credits and absolute assignments share validation/events.
     if (!Number.isSafeInteger(delta)) throw new RangeError('Invalid currency delta');
     return this.setCurrency(name, this.currency(name) + delta);
   }
 
-  /** @returns {object} Isolated JSON snapshot for any StorageAdapter. Definitions stay in the registry. *
+  /** @returns {object} Isolated JSON snapshot for any StorageAdapter. Definitions stay in the registry.
    * @returns {object} Mutable detached JSON data; includes identity high-water mark and explicit zero counters.
    * @throws {Error} Invalid injected generator snapshot (generator must follow core contract). */
   snapshot() {
+    // Detach even frozen instance data so save editors cannot affect the running ledger.
     return copyData({ version: 1, capacity: this.#capacity, ...this.list(), counters: this.counters, identity: this.#ids.snapshot() });
   }
 
