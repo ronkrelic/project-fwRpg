@@ -15,7 +15,7 @@ Designed and Made by Relic & Ember Studios
 
 ## Status
 
-Third gameplay system: equipment joins stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+Fourth gameplay system: leveling joins equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
 
 ## Run tests
 
