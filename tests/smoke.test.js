@@ -13,12 +13,13 @@ import * as identity from '../src/core/identity.js';
 import * as registry from '../src/core/registry.js';
 import * as storage from '../src/core/storage.js';
 import { InventoryLedger, registerItem } from '../src/systems/items.js';
+import { StatBlock, registerStat } from '../src/systems/stats.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat]) assert.equal(typeof fn, 'function');
 });
 test('core remains a pure library with time confined to its injectable boundary', async () => {
   // Scan each library directory; only the injectable real-clock boundary may read ambient time.
