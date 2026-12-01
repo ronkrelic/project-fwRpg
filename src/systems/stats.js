@@ -143,6 +143,34 @@ export class StatBlock {
   get values() { return freezeData(Object.fromEntries([...this.#bases.keys()].map(key => [key, this.get(key)]))); }
 
   /**
+   * Read the permanent base, not the modified/clamped value, for additive growth.
+   * @param {string} key Block key. @returns {number} Raw permanent base.
+   * @throws {Error} Unknown key or key absent from this block.
+   */
+  getBase(key) { this.#definition(key); return this.#bases.get(key); }
+
+  /**
+   * Preflight an ordered sequence of base assignments without writes or events.
+   * Growth must reject later overflow before applying its first reward. Keep all
+   * modifier arithmetic here; consumers must not duplicate the evaluation rules.
+   * This is a read-only check, not a reservation: callers must not allow observers
+   * to mutate linked stats while subsequently committing the checked sequence.
+   * @param {{key: string, value: number}[]} changes Ordered absolute base assignments.
+   * @returns {void} No result. @throws {Error} Invalid array/key/value or intermediate overflow.
+   */
+  validateBaseChanges(changes) {
+    if (!Array.isArray(changes)) throw new TypeError('Base changes required');
+    const bases = new Map(this.#bases);
+    for (const change of changes) {
+      if (!change || typeof change !== 'object') throw new TypeError('Base change required');
+      this.#definition(change.key);
+      bases.set(change.key, finite(change.value));
+      // Validate each intermediate step, matching the later setBase calls exactly.
+      this.#compute(change.key, bases);
+    }
+  }
+
+  /**
    * Permanently set a base: the growth seam for levels and talents, not leveling itself.
    * Raw finite bases may exceed bounds; clamps apply only to computed values.
    * @param {string} key Block key. @param {number} value New base.
