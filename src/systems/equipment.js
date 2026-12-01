@@ -14,9 +14,9 @@
  * Games must unequip before removing/transferring ledger instances, changing
  * their definitions, or resetting/removing their stat recipes externally.
  * Save ledger, stats and loadout together at a quiescent game boundary. Restore
- * the ledger first; restore stats without equipment recipes, then this loadout.
- * Replaying onto a block already containing equipment recipes is rejected to
- * prevent double application. The loadout never allocates or rewinds serials.
+ * the ledger first, then stats, then this loadout. Matching saved equipment
+ * recipes are retained in their original order; absent recipes are reapplied.
+ * Conflicting or orphan equipment recipes are rejected, never silently replaced. The loadout never allocates or rewinds serials.
  * Changing snapshot shape requires a version migration, not silent coercion.
  * @module systems/equipment
  */
@@ -94,6 +94,7 @@ export class EquipmentLoadout {
       throw new Error('Instance not in ledger: ' + serial);
     }
     const data = this.#ledgerRegistryDefinition(instance.key);
+    if (!data) throw new Error('Unknown equipment item definition: ' + instance.key);
     if (data.stackable) throw new Error('Cannot equip stackable item: ' + instance.key);
     const equipment = data.equipment;
     if (!equipment || typeof equipment !== 'object' || Array.isArray(equipment)) throw new TypeError('Equipment data required');
@@ -128,7 +129,7 @@ export class EquipmentLoadout {
   isEquipped(serial) { assertKey(serial); return [...this.#assignments.values()].includes(serial); }
 
   /** Commit one complete proposal, guarding synchronous observer reentrancy. */
-  #change(next, removed, added) {
+  #change(next, removed, added, apply = added) {
     if (this.#busy) throw new Error('Equipment mutation already in progress');
     const previous = this.#assignments;
     this.#busy = true;
@@ -136,7 +137,7 @@ export class EquipmentLoadout {
     try {
       // On failure StatBlock has not changed; restore assignments before rethrow.
       try {
-        this.#stats.replaceModifiers(removed.map(piece => piece.modifier.id), added.map(piece => piece.modifier));
+        this.#stats.replaceModifiers(removed.map(piece => piece.modifier.id), apply.map(piece => piece.modifier));
       } catch (error) { this.#assignments = previous; throw error; }
       // Stat listeners already saw the final assignment map and final numbers.
       for (const [topic, pieces] of [['equipment.unequipped', removed], ['equipment.equipped', added]]) {
@@ -212,7 +213,20 @@ export class EquipmentLoadout {
       next.set(slot, serial);
       serials.add(serial);
     }
-    loadout.#change(next, [], added);
+    // A full StatBlock save already contains equipment recipes. Retain exact
+    // matches so modifier order/identity survives; never double-apply a piece.
+    const recipes = new Map(added.map(piece => [piece.modifier.id, piece.modifier]));
+    const present = new Set();
+    for (const mod of services.stats.snapshot().modifiers) {
+      const expected = recipes.get(mod.id);
+      if (expected) {
+        if (JSON.stringify(mod) !== JSON.stringify(expected)) throw new Error('Conflicting equipment modifier: ' + mod.id);
+        present.add(mod.id);
+      } else if (mod.source.startsWith('equipment:') || mod.id.startsWith('equipment:')) {
+        throw new Error('Orphan equipment modifier: ' + mod.id);
+      }
+    }
+    loadout.#change(next, [], added, added.filter(piece => !present.has(piece.modifier.id)));
     return loadout;
   }
 }
