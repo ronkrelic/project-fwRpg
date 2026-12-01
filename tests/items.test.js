@@ -63,6 +63,70 @@ test('unique instances keep identity and isolated data; removal is by exact seri
   const context = setup(); const { ledger } = context;
   const data = { durability: 10, sockets: ['ruby'] };
   const first = ledger.create('sword', data); const second = ledger.create('sword');
+ * Deterministic ledger contract tests: run with node --test, without fixtures or installs.
+ * Each test owns its registry, event bus and identity namespace so execution order
+ * cannot change results. Add boundary cases here before changing ledger rules.
+ * @module tests/items
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { InventoryLedger, registerItem } from '../src/systems/items.js';
+import { DefinitionRegistry } from '../src/core/registry.js';
+import { EventBus } from '../src/core/events.js';
+import { SerialIdGenerator } from '../src/core/identity.js';
+import { MemoryStorage } from '../src/core/storage.js';
+
+/** Build an isolated game boundary; captured events also prove failure atomicity. */
+function setup(capacity = null) {
+  const registry = new DefinitionRegistry();
+  registerItem(registry, { key: 'potion', name: 'Potion', stackable: true, maxStack: 3, tags: ['heal'], value: 5 });
+  registerItem(registry, { key: 'sword', name: 'Sword', stackable: false, description: 'Plain blade' });
+  registerItem(registry, { key: 'arrow', name: 'Arrow', stackable: true, maxStack: 1 });
+  const events = new EventBus(); const seen = [];
+  for (const topic of ['item.added', 'item.removed', 'currency.changed', 'ledger.restored']) {
+    events.subscribe(topic, payload => seen.push({ topic, payload }));
+  }
+  const ids = new SerialIdGenerator('bag');
+  const ledger = new InventoryLedger({ registry, events, ids, capacity });
+  return { registry, events, ids, ledger, seen };
+}
+
+/** Compare before/after state as well as events, not merely the error message. */
+function unchanged(context, operation, error) {
+  const before = context.ledger.snapshot(); const count = context.seen.length;
+  assert.throws(operation, error);
+  assert.deepEqual(context.ledger.snapshot(), before);
+  assert.equal(context.seen.length, count);
+}
+
+test('definitions preserve arbitrary fields through the existing immutable registry', () => {
+  const { registry } = setup();
+  assert.equal(registry.get('potion').value, 5);
+  assert.deepEqual(registry.get('potion').tags, ['heal']);
+  assert.equal(registry.get('sword').description, 'Plain blade');
+  assert.throws(() => registerItem(registry, { key: 'potion', name: 'Again', stackable: false }), /Duplicate definition/);
+  for (const patch of [{ name: '' }, { stackable: 1 }, { maxStack: 0 }, { maxStack: 1.5 }, { tags: [1] }]) {
+    assert.throws(() => registerItem(registry, { key: 'bad', name: 'Bad', stackable: true, maxStack: 3, ...patch }));
+    assert.equal(registry.has('bad'), false);
+  }
+});
+
+test('counts pack across max-stack boundaries; maxStack one works', () => {
+  const { ledger } = setup();
+  assert.equal(ledger.count('potion'), 0);
+  assert.equal(ledger.add('potion', 2), 2); assert.equal(ledger.usedCapacity, 1);
+  assert.equal(ledger.add('potion'), 3); assert.equal(ledger.usedCapacity, 1);
+  assert.equal(ledger.add('potion', 4), 7); assert.equal(ledger.usedCapacity, 3);
+  assert.deepEqual(ledger.list().stacks, [{ key: 'potion', count: 7 }]);
+  assert.equal(ledger.remove('potion', 4), 3); assert.equal(ledger.usedCapacity, 1);
+  assert.equal(ledger.remove('potion', 3), 0); assert.deepEqual(ledger.list().stacks, []);
+  ledger.add('arrow', 4); assert.equal(ledger.usedCapacity, 4);
+});
+
+test('unique instances keep identity and isolated data; removal is by exact serial', () => {
+  const context = setup(); const { ledger } = context;
+  const data = { durability: 10, sockets: ['ruby'] };
+  const first = ledger.create('sword', data); const second = ledger.create('sword');
   data.sockets.push('changed');
   assert.equal(first.serial, 'bag:1'); assert.equal(second.serial, 'bag:2');
   assert.deepEqual(first.data, { durability: 10, sockets: ['ruby'] });
@@ -189,7 +253,7 @@ test('empty restores and all-removed histories preserve the next serial', () => 
 test('malformed restores reject without mutation events or damage to a running ledger', () => {
   const context = setup(4); const { ledger, registry, events } = context;
   ledger.add('potion'); ledger.create('sword');
-  const mutations = [s => { s.version = 2; }, s => { s.capacity = 0; }, s => { s.stacks[0].count = -1; },
+  const mutations = [s => { s.version = 3; }, s => { s.capacity = 0; }, s => { s.stacks[0].count = -1; },
     s => { s.stacks.push(s.stacks[0]); }, s => { s.instances.push(s.instances[0]); },
     s => { s.identity.nextSerial = 1; }, s => { s.identity = {}; }, s => { s.instances[0].serial = 'other:1'; },
     s => { s.instances[0].serial = 'bag:01'; }, s => { s.instances[0].data = []; },
@@ -209,3 +273,39 @@ test('safe-integer count and identity exhaustion boundaries reject without clamp
   assert.throws(() => exhausted.create('sword'), /exhausted/);
   assert.equal(exhausted.count('sword'), 0);
 });
+
+
+test('source-owned exemptions free only unique slots, persist, and clear safely', () => {
+  const c = setup(2); const { ledger } = c;
+  ledger.add('potion', 3); const a = ledger.create('sword');
+  assert.equal(ledger.canAdd('sword'), false);
+  ledger.setCapacityExemptions('quest', [a.serial]);
+  assert.equal(ledger.usedCapacity, 1); assert.equal(ledger.canAdd('sword'), true);
+  const b = ledger.create('sword');
+  unchanged(c, () => ledger.setCapacityExemptions('quest', []), /capacity/);
+  ledger.setCapacityExemptions('other', [a.serial]);
+  ledger.setCapacityExemptions('quest', []);
+  assert.equal(ledger.usedCapacity, 2); // Overlapping reasons never free two slots.
+  const saved = ledger.snapshot();
+  const restored = InventoryLedger.restore(saved, c);
+  assert.deepEqual(restored.snapshot(), saved); assert.equal(restored.usedCapacity, 2);
+  restored.removeInstance(b.serial); restored.setCapacityExemptions('other', []);
+  assert.equal(restored.usedCapacity, 2);
+  ledger.removeInstance(a.serial);
+  assert.deepEqual(ledger.capacityExemptions('other'), []);
+  for (const serials of [['missing'], [b.serial, b.serial], ['potion']]) {
+    unchanged(c, () => ledger.setCapacityExemptions('bad', serials));
+  }
+  // Legacy v1 had no exemption field. Migration must not silently invent one.
+  const legacy = setup().ledger.snapshot(); legacy.version = 1; delete legacy.exemptions;
+  assert.deepEqual(InventoryLedger.restore(legacy, c).snapshot().exemptions, []);
+});
+
+test('malformed persisted exemption owners and serials reject atomically', () => {
+  const c = setup(); const a = c.ledger.create('sword');
+  for (const exemptions of [null, [['x', []]], [['x', ['missing']]], [['x', [a.serial, a.serial]]],
+    [['x', [a.serial]], ['x', [a.serial]]], [['x']], [['', [a.serial]]]]) {
+    unchanged(c, () => InventoryLedger.restore({ ...c.ledger.snapshot(), exemptions }, c));
+  }
+});
+  
