@@ -158,12 +158,175 @@ export const DEFAULT_MANIFEST = freezeData({
     'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
     'achievements', // Independent earned sets; preserve all earlier dependencies and encounters-last.
     // Stage groups after achievements without changing any prior relative dependency.
+ * Whole-save composition belongs beside gameplay systems, not core storage: it
+ * knows ordering but owns no character/world data. Storage remains game-owned.
+ * Saves are exactly {key: snapshot}; a game may wrap that object with its own
+ * metadata. Coordinator versioning is deferred until the rendering era. Existing
+ * nested item/stat/equipment format fields pass through UNCHANGED, not migrated.
+ *
+ * Save BETWEEN operations, with a stable injected clock. Tick abilities, then
+ * pools before saving if regen is wanted. Ability snapshot itself ticks expiry;
+ * therefore it must precede stats. This is output atomicity, NOT a rollback of
+ * snapshot side effects: expiry may change live stats even if a later save fails.
+ *
+ * Built-ins ALL construct fresh instances. Equipment also reconciles its linked
+ * ledger exemptions and stat recipes, so it receives only staged authorities.
+ * No live system is changed by the default restore. Swap ALL returned references
+ * together; old instances and old subscriptions do not magically rebind.
+ *
+ * Custom construct adapters must likewise touch only staged authorities. For an
+ * in-place adapter use mode:'inPlace' plus preflight(state, context), delegating
+ * validation to that system's existing validator or disposable restore. Never
+ * supply a mutating restore as a construct adapter. Such behavior cannot be
+ * inferred from a function. All preflights finish before any in-place apply.
+ * Constructors cannot depend on in-place entries: put those at the end. A failed
+ * in-place apply can leave that entry partly changed and earlier applies changed;
+ * no rollback is promised. The error names the failing key and completed applies.
+ *
+ * Deliberately absent: combat (stateless), bus (transient), clock (injected), and
+ * conversations (only dialogue flags persist). Abilities save remaining durations
+ * rebased to the load clock; gathering uses the same remaining-cooldown policy.
+ * Pools save elapsed regen rebased to that clock. Real
+ * time spent off-line is NOT automatically elapsed gameplay. Freeze/sample time
+ * outside this module for exact replay; explicitly advance after load for an
+ * off-line-time policy. SeededRandom DOES expose snapshot/restore in core, contrary
+ * to a blanket claim that RNG cannot be saved. No coordinated system owns its
+ * state after rolls; encounters need no matching seed on resume. Games wanting
+ * future random replay must persist that service separately or add an adapter.
+ *
+ * Restore suppresses built-in restore notifications during staging (ledger and
+ * equipment do emit). After success the SAME forwarding bus becomes live; future
+ * system operations use the injected bus normally. No system event is replayed.
+ * @module systems/savegame
+ */
+import { assertKey, copyData, freezeData } from '../core/data.js';
+import { InventoryLedger } from './items.js';
+import { StatBlock } from './stats.js';
+import { EquipmentLoadout } from './equipment.js';
+import { LevelState } from './leveling.js';
+import { LearnedSystem } from './learned.js';
+import { TalentSystem } from './talents.js';
+import { FactionSystem } from './factions.js';
+import { PoolSystem } from './pools.js';
+import { AbilitySystem } from './abilities.js';
+import { PetSystem } from './pets.js';
+import { MountSystem } from './mounts.js';
+import { SettlementSystem } from './settlements.js';
+import { MindSystem } from './minds.js';
+import { EntityRegistry } from './entities.js';
+import { SlayerSystem } from './slayer.js';
+import { QuestLog } from './quests.js';
+import { DialogueRunner } from './dialogue.js';
+import { Vendor } from './trading.js';
+import { EncounterSystem } from './encounters.js';
+import { GatheringSystem } from './gathering.js';
+import { CharacterSystem } from './character.js';
+import { ConditionSystem } from './conditions.js';
+import { AchievementSystem } from './achievements.js';
+import { GroupSystem } from './groups.js';
+import { HotbarSystem } from './hotbar.js';
+
+/**
+ * Authored default ordering data, separate from execution. Twenty-four saved entries.
+ * Combat and crafting are stateless; this coordinator owns no character state.
+ * Hand-editors: changing these arrays changes dependency semantics, not schema.
+ */
+export const DEFAULT_MANIFEST = freezeData({
+  // Type names are documentation/data, not executable factories or saved fields.
+  entries: [
+    { key: 'entities', type: 'EntityRegistry' },
+    { key: 'items', type: 'InventoryLedger' },
+    { key: 'stats', type: 'StatBlock' },
+    { key: 'talents', type: 'TalentSystem' },
+    { key: 'learned', type: 'LearnedSystem' },
+    { key: 'equipment', type: 'EquipmentLoadout' },
+    { key: 'leveling', type: 'LevelState' },
+    { key: 'pools', type: 'PoolSystem' },
+    { key: 'abilities', type: 'AbilitySystem' },
+    { key: 'quests', type: 'QuestLog' },
+    { key: 'slayer', type: 'SlayerSystem' },
+    { key: 'trading', type: 'Vendor' },
+    { key: 'dialogue', type: 'DialogueRunner' },
+    { key: 'encounters', type: 'EncounterSystem' },
+    { key: 'factions', type: 'FactionSystem' },
+    { key: 'gathering', type: 'GatheringSystem' },
+    { key: 'character', type: 'CharacterSystem' },
+    { key: 'conditions', type: 'ConditionSystem' },
+    { key: 'achievements', type: 'AchievementSystem' },
+    { key: 'groups', type: 'GroupSystem' },
+    { key: 'hotbar', type: 'HotbarSystem' },
+    { key: 'minds', type: 'MindSystem' },
+    { key: 'settlements', type: 'SettlementSystem' },
+    { key: 'mounts', type: 'MountSystem' },
+    { key: 'pets', type: 'PetSystem' }
+  ],
+  saveOrder: [
+    'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
+    'entities', // Independent population and durable serial continuation; no peer reads.
+    'pools', // Capture pending regen elapsed after expiry; snapshot does NOT tick regen.
+    'stats', // Capture resulting bases and modifiers, never pre-expiry recipes.
+    'talents', // Ownership/points accompany captured recipes; snapshot never syncs leveling.
+    'learned', // Capture talent provenance with its ledger, between complete choices.
+    'items', // Independent ledger, including equipment capacity exemptions.
+    'equipment', // References serials/recipes now captured by their authorities.
+    'leveling', // XP metadata accompanies the already-grown saved stat bases.
+    'slayer', // Independent task/streak snapshot; no reward authority is read.
+    'quests', // Claim cursors accompany ledger/XP, only between whole operations.
+    'trading', // Depletion accompanies the same saved player ledger.
+    'gathering', // Capture remaining cooldowns beside ledger consumers, between complete harvests.
+    'dialogue', // Only flags; nothing here advances a conversation or pays effects.
+    'factions', // Independent explicit-change standings; late, before final lifecycle capture.
+    'character', // Inert identity capture; preserve expiry-first and encounters-last.
+    // Conditions snapshot is PURE: keep expired-but-unsettled recipes alongside stats.
+    // Late capture after identity does not change expiry-first authority ordering.
+    'conditions', // Sixteenth: remaining time plus pending settlement; no hidden ticks.
+    // Trophy cases have no linked recipe effects; retain the established encounters-last rule.
+    'achievements', // After conditions in both orders; pure earned sets only.
+    // Explicit membership is independent; follow achievements, preserving encounters-last.
+    'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
+    // Pointers follow groups; keep the reserved encounters-last rule.
+    'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
+    'minds', // Pure cursors; population is already captured. Keep all prior ordering.
+    'settlements', // Live rosters/catalogs; after population, before encounters.
+    'mounts', // Durable bonds reference population; keep all earlier relative ordering.
+    'pets', // Saved active pet and bonds reference fresh population; encounters stays last.
+    'encounters' // Last: capture lifecycle without reading pools or rerolling.
+  ],
+  restoreOrder: [
+    // Population must exist before any future reference-holder is constructed.
+    'entities',
+    // Identity has no stat dependency on restore: recipes already belong to saved stats.
+    // Restore it FIRST so every fresh eligibility service belongs to this character.
+    // Keep all prior relative dependencies, especially encounters-last, unchanged.
+    'character',
+    // What is on the person follows who the person is. Inert restore needs NO stats.
+    // Bind/check recipes only after fresh stats and pools exist; never reinstall.
+    'conditions',
+    'items', // First inventory authority; equipment and trading need its serials.
+    'stats', // Independent stat authority; growth/recipes/maxima already included.
+    'equipment', // Reconcile only against restored ledger and stats, not live ones.
+    'leveling', // Restore metadata after grown stats; never grant growth again.
+    'talents', // Needs restored stats AND leveling; reconcile recipes before pools read maxima.
+    'learned', // After talents: registry alone validates history; after talents only to bind the fresh graph.
+    'pools', // Resolve maxima against restored stats including equipment recipes.
+    'abilities', // Match saved effects to restored stats; costs bind restored pools.
+    'slayer', // Inert task/streak restore; rewards stay game-owned plain data.
+    'quests', // Bind optional reward authorities only after items and leveling.
+    'trading', // Bind depletion to restored ledger; independent of quest progress.
+    'gathering', // After trading: inert timestamps need no inventory at restore; bind fresh items for future harvests.
+    // Gates are NOT replayed; earlier leveling/stats/talents are only future live services.
+    // Keep existing relative order and encounters last; no new expiry/stat side effects.
+    'dialogue', // Bind condition/effect services after quests and other authorities.
+    'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
+    'achievements', // Independent earned sets; preserve all earlier dependencies and encounters-last.
+    // Stage groups after achievements without changing any prior relative dependency.
     'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
     // Bind pointers only after items/learned and after achievements/groups.
     'hotbar', // Encounters remains the final lifecycle binding.
     'minds', // Entity identities resolve against fresh entities, never old peers.
     'settlements', // Live rosters/catalogs; after population, before encounters.
     'mounts', // Durable bonds reference population; keep all earlier relative ordering.
+    'pets', // Saved active pet and bonds reference fresh population; encounters stays last.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
@@ -197,7 +360,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the twenty-three keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the twenty-five keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -245,9 +408,9 @@ export function createDefaultManifest(systems) {
         // publication through the staging facade; no restore events escape early.
         // Minds need future ordinary retire subscriptions, just like hotbar needs
         // ledger subscriptions. Link the staged population, not the supplied one.
-        if (key === 'minds' || key === 'settlements' || key === 'mounts') {
+        if (key === 'minds' || key === 'settlements' || key === 'mounts' || key === 'pets') {
           if (typeof options.events?.subscribe !== 'function') throw new TypeError('Population reference restore subscription bus required');
-          return (key === 'minds' ? MindSystem : key === 'mounts' ? MountSystem : SettlementSystem).restore(state, { ...options, entities: r.entities, events: {
+          return (key === 'minds' ? MindSystem : key === 'mounts' ? MountSystem : key === 'pets' ? PetSystem : SettlementSystem).restore(state, { ...options, entities: r.entities, events: {
             publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
           } });
         }
