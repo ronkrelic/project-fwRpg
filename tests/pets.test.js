@@ -98,7 +98,7 @@ test('pets failed updates exits and malformed cargo are atomic operation-named r
 test('pets restore rejects duplicate dead and extra-field snapshots before subscribing', () => {
   const { entities } = world(); const pet = entities.spawn('horse'); const row = { owner: 'hero', pet, cargo: {} }; let subscriptions = 0;
   const services = { entities, events: { publish() {}, subscribe() { subscriptions++; } } };
-  for (const data of [{ bonds: [row, row] }, { bonds: [{ ...row, pet: 'item:1' }] }, { bonds: [], riding: true }, { bonds: [{ ...row, extra: true }] }, { bonds: null }]) assert.throws(() => PetSystem.restore(data, services), /pets.restore/);
+  for (const data of [{ bonds: [row, row], selections: [] }, { bonds: [{ ...row, pet: 'item:1' }], selections: [] }, { bonds: [], selections: [], riding: true }, { bonds: [{ ...row, extra: true }], selections: [] }, { bonds: null, selections: [] }]) assert.throws(() => PetSystem.restore(data, services), /pets.restore/);
   assert.equal(subscriptions, 0);
 });
 test('pets ordinary receipt observers cannot reenter authored mutations', () => {
