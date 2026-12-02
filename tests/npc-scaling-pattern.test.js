@@ -33,7 +33,7 @@ function world() {
   const leveling = new LevelState({ registry, stats: player, events, curve: 'hero' });
   const entities = new EntityRegistry({ events });
   const npcs = ['scout', 'guard'].map(kind => ({
-    identity: entities.spawn(kind).identity, stats: block(kind)
+    identity: entities.spawn(kind), stats: block(kind)
   }));
   // A non-scaling recipe proves re-authoring bases retains stats-owned modifiers.
   npcs[0].stats.applyModifier({ id: 'blessing', source: 'shrine',
