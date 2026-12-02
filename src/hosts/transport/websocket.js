@@ -204,7 +204,10 @@ export class WebSocketConnection extends EventEmitter {
   /** Enqueue one frame, refusing backpressure overload instead of growing forever. */
   sendFrame(payload, options = {}) {
     if (this.#ended || this.#sent || this.#socket.destroyed) throw new Error('Connection closing');
-    const frame = encodeFrame(payload, { ...options, mask: this.#client ? this.#entropy(4) : null, maxSize: this.#max });
+    const mask = this.#client ? this.#entropy(4) : null;
+    if (this.#client && (!Buffer.isBuffer(mask) || mask.length !== 4))
+      throw new TypeError('Client entropy must supply a four-byte mask');
+    const frame = encodeFrame(payload, { ...options, mask, maxSize: this.#max });
     if (this.#socket.writableLength + frame.length > this.#queue) {
       this.#notify('fault', new ProtocolError('Outbound queue limit', 1009));
       this.#socket.destroy(); throw new ProtocolError('Outbound queue limit', 1009);
@@ -312,10 +315,13 @@ export function connectWebSocket(address, { entropy = randomBytes, handshakeTime
         socket.destroy(); reject(new ProtocolError('Invalid server handshake')); return;
       }
       try {
+        // Pause before installing the parser: coalesced upgrade head MUST precede
+        // later TCP data. One event-loop turn lets callers (including async
+        // wrappers) register receivers without dropping an immediate greeting.
+        socket.pause();
         const connection = new WebSocketConnection(socket, { ...options, client: true, entropy });
         resolve(connection);
-        // Promise continuations get to install their receive callback first.
-        if (head.length) queueMicrotask(() => connection.feed(head));
+        setImmediate(() => { if (head.length) connection.feed(head); socket.resume(); });
       } catch (error) { socket.destroy(); reject(error); }
     });
     req.end();
