@@ -238,6 +238,52 @@ export class ConditionSystem {
     } finally { this.#busy = false; }
   }
   /**
+   * Additive bridge seam: prove an ORDERED batch of apply calls without writes.
+   * @param {string[]} keys Condition keys, including intentional repetitions.
+   * @param {string|null} why Same attribution that the committing caller will use.
+   * @returns {void} No ledger/stat changes or notifications.
+   * @throws {Error} Any application, stacking, time or intermediate stat failure.
+   *
+   * Keep this simulation aligned with apply: each prefix is checked against the
+   * original StatBlock using cumulative replacements, NOT each key in isolation.
+   * Thus two individually finite modifiers that overflow together still reject.
+   * A hand-editor adding apply behavior must extend this preflight too. The clock
+   * must stay stable and observers must not mutate peers between proof and apply,
+   * exactly as for the existing synchronous bridges. This is no new state owner.
+   */
+  validateApplications(keys, why = null) {
+    this.#idle(); reason(why);
+    if (!Array.isArray(keys)) throw new TypeError('Condition keys required');
+    const now = this.#now(); const next = this.#candidate();
+    for (const key of keys) {
+      const data = this.#definition(key); const old = next.get(key);
+      const live = old && this.#live(old, now);
+      if (live && data.stacking === 'reject') throw new Error('Condition reapplication rejected: ' + key);
+      const stacks = live ? (data.stacking === 'stack' ? Math.min(old.stacks + 1, data.maxStacks) : old.stacks) : 1;
+      const domain = this.#domain(data);
+      // Expired entries are replaced, never settled; apply discards pending time too.
+      const entry = { key, stacks, domain, rounds: domain === 'rounds' ? data.duration.rounds : null,
+        end: domain === 'clock' ? finite(now + data.duration.ms) : null, last: now, reason: why };
+      next.set(key, entry); this.#view(entry, now);
+      const remove = []; const inputs = [];
+      for (const [originalKey, original] of this.#entries) {
+        if (!next.has(originalKey) || next.get(originalKey).stacks !== original.stacks) {
+          if (this.#recipe(original)) remove.push('condition:' + originalKey);
+        }
+      }
+      for (const [nextKey, candidate] of next) {
+        if (!this.#entries.has(nextKey) || this.#entries.get(nextKey).stacks !== candidate.stacks) {
+          const recipe = this.#recipe(candidate); if (recipe) inputs.push(recipe);
+        }
+      }
+      // Validate EVERY prefix: a later offset must not conceal an earlier overflow.
+      if (remove.length || inputs.length) {
+        if (!this.#stats) throw new Error('Condition stats required');
+        this.#stats.validateModifierChanges(remove, inputs);
+      }
+    }
+  }
+  /**
    * Inflict a registered package and apply the authored stacking policy atomically.
    * @param {string} key Registered condition. @param {string|null} why Optional reason.
    * @returns {object} Frozen applied receipt. @throws {Error} Reject policy, invalid recipe/data/time; no partial apply.
