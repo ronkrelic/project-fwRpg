@@ -1,0 +1,52 @@
+/**
+ * The game's only host face. LocalHost (solo), future ConsensusHost (P2P co-op)
+ * and future ServerHost (online) share this boundary; the game submits data,
+ * never a network call. Hosts are NOT systems or saved authorities.
+ *
+ * submit(wish) -> {accepted, operation}: copy a plain JSON record with a nonempty
+ * operation string; an optional authored synchronous validator may refuse it.
+ * Accepted wishes enter FIFO order; submission does not apply gameplay effects.
+ * subscribe(topic, listener) -> unsubscribe: ordinary system EventBus lane.
+ * tick(milliseconds) -> number: explicitly drain the starting queue, advance the
+ * injected clock, then call game-authored hooks in order. Returns applied count.
+ * snapshot() -> plain save: delegate to SaveGame.save BETWEEN operations.
+ *
+ * Local calls are synchronous. Future transports must preserve these semantic
+ * boundaries, not leak sockets into games. Transport scheduling is not built yet.
+ * Restore belongs to SaveGame.restore: it returns fresh authorities. The game
+ * swaps ALL references and constructs a fresh host/runner with those services;
+ * old hosts/subscriptions do not silently rebind. Clock remains unsaved per the
+ * existing calendar policy. No session, queue, tick counter or connection goes
+ * into a save, and no host adds a manifest entry.
+ * @module hosts/contract
+ */
+import { assertKey, copyData, freezeData } from '../core/data.js';
+
+/** The deliberately small face, not a registry of host implementations. */
+export const HOST_METHODS = Object.freeze(['submit', 'subscribe', 'tick', 'snapshot']);
+
+/**
+ * Check the face without importing any concrete host or transport.
+ * @param {object} host Candidate. @returns {object} Same reference.
+ * @throws {TypeError} Missing method; this checks shape, not semantics.
+ */
+export function assertHost(host) {
+  for (const method of HOST_METHODS) {
+    if (typeof host?.[method] !== 'function') throw new TypeError('Host method required: ' + method);
+  }
+  return host;
+}
+
+/**
+ * Detach wishes BEFORE author callbacks; never invoke getters or freeze callers.
+ * Shape validation is a data boundary, not gameplay permission or dispatch policy.
+ * Extra plain fields are game-owned; operations are never normalized/coerced.
+ * @param {object} input JSON record. @returns {object} Deeply frozen owned copy.
+ * @throws {TypeError} Non-record, non-JSON data or missing operation name.
+ */
+export function copyWish(input) {
+  const wish = copyData(input);
+  if (!wish || typeof wish !== 'object' || Array.isArray(wish)) throw new TypeError('Wish record required');
+  assertKey(wish.operation);
+  return freezeData(wish);
+}
