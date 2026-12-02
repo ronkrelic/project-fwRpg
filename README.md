@@ -347,4 +347,302 @@ the sole wear authority: a game mints a unique sword with authored JSON data
 such as {durability: 3, maximum: 3, inscription: {text: 'Keep me'}}. Wear reads
 its current data, decrements durability and calls
 `items.updateInstanceData(serial, { ...item.data, durability: next })`.
-Every tick is a FULL data replacement
+Every tick is a FULL data replacement/copy/freeze, not an incremental framework
+wear verb. Games preserve other fields explicitly and validate their own wear
+shape, bounds, maximum and action policy; JSON validation does not impose those
+domain rules. Immutable old read views stay old; read again for current wear.
+
+Broken means durability <= 0 on the ITEM, not a condition on the character.
+The example gate resolves `equipment.get('hand')` to a serial, then reads
+`items.getInstance(serial).data` before allowing a swing. Missing gear or spent
+wear refuses without writes. Like fishing's equipped-rod convention, this is
+game policy, not an automatic combat hook. Broken gear stays equipped, retains
+its modifiers and capacity exemption, and can still be used by an ungated
+caller. Games must route the relevant actions through their chosen policy.
+The original wear example maintains no duplicate broken flag or character
+condition; the paid-repair fixture below also carries an explicit game-authored
+`broken` data field, not a separate framework authority.
+
+Repair reads the original instance and replaces its data with durability reset
+to the authored maximum. Key, serial, inscription and equipped assignment
+survive; no destroy/re-mint is involved. Wear and repair both publish synchronous
+frozen `item.updated` records after commit. Listeners may read committed state,
+not mutate linked authorities; listener failure is not rollback. Worn and broken
+instances survive JSON save/restore through the existing items manifest entry
+as one of the twenty-five default authorities, with no durability adapter or new
+save-format label. Swap the restored graph together as usual.
+
+**Atomic material-cost repair is closed.** The appended paid-repair pattern in
+[tests/durability.test.js](tests/durability.test.js) reads a game-authored material
+table and enrolls one ledger operation in one `runTransaction`:
+
+```js
+[{ name: 'Repair ' + serial, authority: items, request: [
+  ...rule.materials.map(({ item, quantity }) => ({ type: 'remove', item, count: quantity })),
+  { type: 'updateInstanceData', serial, data: completeRepairedData }
+] }]
+```
+
+The complete replacement spreads unrelated current instance data, removes the
+example's wear field, sets the authored repaired durability and clears broken.
+It does not mint a serial, replace the item, touch equipment, or derive a second
+stat authority. The ledger plans every material debit and the whole payload
+before installation. Insufficient materials or invalid data name the repair and
+leave the broken sword, materials, equipment and stats untouched, with no events.
+Success installs once, then publishes ordinary `item.removed` events in authored
+material order followed by `item.updated`. Recording observers see the materials
+debited AND the sword already repaired from the very first notification; the old
+two-commit window never opens. The repaired payload and original serial still
+round-trip through the existing ledger snapshot/restore path.
+
+The earlier direct remove-then-update test remains an explicit counterexample:
+those separate calls are still TWO commits. The new compound repair, not that
+counterexample or a generic transaction dry run, proves the closure. Free repair
+and the original wear/broken/gate/persistence tests remain unchanged. Crafting
+still exchanges stacks; unique outputs and existing-serial edits are not recipe
+vocabulary. Repair required no production change; only gathering gained additive
+transaction participation for the fishing closure. No save-format version or
+migration, manifest entry, dependency, or transaction-level event was added.
+
+## Slayer tasks
+
+Instantiate `SlayerSystem({ events })` from `src/systems/slayer.js`.
+`assign({ kind, required, reward })` accepts game-authored JSON; NPC selection is
+outside the framework. `recordKill(kind)` counts one matching kill only while
+that assignment is live. Unmatched kills and kills without a live task return
+false without history or events. Completion retains the same task as
+`completed-unclaimed`; a second assign refuses until claim or cancel.
+`claim()` returns the detached frozen reward payload, clears the slot and
+increments `streak`. It never grants inventory. `cancel()` abandons either task
+status and resets the streak. Read `task`, `streak`, or a detached `snapshot()`.
+
+For atomic payout capture `slayer.task.reward` first, then call
+`runTransaction([{ name: 'claim', authority: slayer, request: { type: 'claim' } },
+{ name: 'reward', authority: items, request: [{ type: 'add', item: reward.item,
+count: reward.count }] }])` for a game-authored reward of that shape. Slayer is
+blind to its meaning: the game translates any other payload into the appropriate
+authority requests. Never call ordinary claim before this transaction. Cancel
+can similarly enroll `{type:'cancel'}`; assignment and kill support
+`{type:'assign',task}` and `{type:'recordKill',kind}`. Planning refuses before
+any installation or publication, including a failed inventory reward plan.
+
+Ordinary frozen receipts are `slayer.assigned`, `slayer.progressed`,
+`slayer.completed`, `slayer.claimed` and `slayer.cancelled`; transactions
+publish these same events only after every participant installs. Assignment,
+progress and completion carry the task; claim/cancel carry `{task,streak}`.
+Claim and cancel observers see the open slot. The twentieth default saved
+authority preserves live/completed-unclaimed task data and streak without
+replaying kills or paying rewards. Restore services are `slayer: {}`; the
+savegame coordinator supplies the staged events bus.
+
+The one TODO capability above remains unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+for the implementation coverage index and [slayer tests](tests/slayer.test.js)
+for executable lifecycle and transaction contracts.
+
+## Entity registry (spawning)
+
+Instantiate `EntityRegistry({ events })` from `src/systems/entities.js` once per
+world. `spawn(kind)` always mints for game-authored plain JSON kinds (usually
+strings); no definition table or gameplay gate is consulted. It returns a new
+identity. `retire(identity)` removes it, refusing unknown identities with the
+operation name. Records are exactly `{identity, kind}`: variation is a kind,
+not a payload. The ordinary frozen `entity.spawned` and `entity.retired`
+receipts carry that skeletal record after the population changes.
+
+`lookup(identity)` returns the immutable record or null; `exists(identity)`,
+`count()` and `countsByKind()` read only the current population. Counts by kind
+are a plain-data array of `{kind, count}`, structurally grouping JSON kinds
+without coercing them into object keys. Nothing counts or retains the dead.
+
+The twenty-first default saved authority, `entities`, persists the population
+and the core serial generator's prefix/nextSerial, even for an empty world.
+Fresh restore is silent and runs first, before potential reference holders;
+all prior relative orders and encounters-last are preserved. Supply restore
+services `entities: {}`. As with item serials, the allocator never wraps and
+invalid non-JSON input is outside the data contract. Never share its generator
+with another authority or rewind a saved lineage's counter.
+
+The entity authority deliberately adds no transaction enrollment, targeting/encounter/
+summons integration, placement, respawn timer, payload or exit reason. Minds live
+in their separate authority described below.
+Games author every birth and exit. Future systems can reference these identities
+without becoming a second existence authority. See [entity tests](tests/entities.test.js)
+and the [whole-world save contracts](tests/savegame.test.js).
+
+## Minds: explicit perception, static intent
+
+Import `MindSystem` and `registerBehavior` from `src/systems/minds.js`.
+Behaviors follow the existing validated registration-helper/DefinitionRegistry
+pattern, not a new per-call definition table. A behavior key IS the entity kind.
+DefinitionRegistry uses string keys; missing behavior (including non-string kinds)
+refuses loudly when thought with. States may be an array or a key-to-state map,
+with each map key equal to its state's key, like dialogue nodes.
+
+`registerBehavior(registry, { key: 'rat', entry: 'idle', states: [
+  { key: 'idle', intent: { verb: 'wait' }, transitions: [
+    { next: 'alert', conditions: [{ type: 'flag', flag: 'danger' }] }
+  ] },
+  { key: 'alert', intent: { verb: 'attack' } }
+] })` authors a graph. Construct `new MindSystem({ registry, entities, events })`
+and call `think(identity, { flags: { danger: true } })` to receive
+`{ verb: 'attack' }`. Minds choose the verb; the world chooses the object.
+Intents are exactly the state's static JSON, copied and frozen: no templates,
+fact substitution, effects, combat/dialogue execution, memories, timers, random
+choices or framework loop. The game authors facts and explicitly calls think.
+
+First think starts at entry and may follow the first matching transition.
+Each call takes at most one edge, conditions ANDed; no matching edge retains the
+current state. Self edges do not emit duplicate transition receipts. The plain
+data guard dialect matches dialogue: flag, statAtLeast/statAtMost, hasItem,
+currencyAtLeast, questActive/questCompleted/questNotStarted. Perception supplies
+`flags`, `stats`, `items`, `currencies` maps and `activeQuests`,
+`completedQuests` arrays. Missing facts do not match; questNotStarted requires
+both arrays, so absent knowledge never asserts a negative world fact. Flag
+values compare strictly; an omitted comparison means true, not truthy.
+Minds consult only the entity population, never other gameplay authorities.
+
+`mind.transitioned` is an ordinary frozen post-commit receipt
+`{ identity, kind, previous, state }`; initial entry has previous:null. The
+ordinary `entity.retired` subscription silently deletes that identity's cursor.
+Unknown, retired and non-population identities refuse with `minds.think` named.
+A kind without behavior or a saved state removed from edited behavior data also
+refuses instead of silently resetting or repeating an old action.
+
+The twenty-second saved authority, `minds`, stores only
+`{ states: [[identity, stateName], ...] }`. It restores fresh and silently after
+entities and before the final encounters binding; all earlier relative manifest
+orders remain unchanged. Supply `services.minds = { registry, events }` with the
+ordinary subscription bus. The coordinator binds the freshly restored entity
+authority, not an old population supplied by the game. Like hotbar, future
+subscriptions use that ordinary bus while restore publication stays silent.
+Swap restored world references together, as for the other authorities.
+Thinking touches one authority, so no transaction-coordinator enrollment.
+See [minds tests](tests/minds.test.js) and [whole-world tests](tests/savegame.test.js).
+
+
+## Settlements
+
+Instantiate `SettlementSystem({ entities, events })` from
+[src/systems/settlements.js](src/systems/settlements.js). A settlement is not a
+population entity: `found({ name, kind, ...cargo })` mints its own durable
+identity and returns it. `update(identity, data)` replaces authored record data
+without changing identity, roster or catalog. `lookup(identity)` reads that record.
+`dissolve(identity)` removes all live state and emits one ordinary receipt,
+never retaining a tombstone or reusing a serial.
+
+`join(settlement, entity)` and `leave(settlement, entity)` own unweighted
+many-to-many belonging. Only live EntityRegistry identities may join; missing
+memberships refuse on leave. No ranks, roles, exclusivity or primary residence.
+`members(settlement)` and `settlements(entity)` read both directions;
+`count()` counts towns, `count(settlement)` counts its members, and
+`counts()` derives current settlement/membership-edge/service totals.
+Ordinary entity retirement silently removes memberships everywhere.
+
+`offer(settlement, { name, gate?, providers?, parameters? })` copies an
+immutable catalog entry; duplicate names refuse. Remove with
+`remove(settlement, name)` before reauthoring it. `gate` is an ANDed array
+of dialogue-dialect conditions. `services(settlement, facts)` uses the same
+plain fact maps/quest arrays as minds, hiding entries with unsatisfied gates.
+Provider references are names only, never dereferenced. Parameters and record
+cargo are opaque plain JSON: preserved in value, never interpreted or templated.
+Readers and receipts are frozen; snapshots are detached plain data.
+
+The twenty-third default saved authority restores after entities with fresh
+population links and an ordinary future-retirement subscription, silently.
+Allocator continuation survives even empty saves. No transaction enrollment or
+other gameplay system's state is involved. Contracts live in
+[settlement tests](tests/settlements.test.js) and the
+[whole-world save fixture](tests/savegame.test.js).
+
+## Mount bonds
+
+Import `MountSystem` from `src/systems/mounts.js` and construct it with
+`{ entities, events }`. A mount is a live population individual; the owner is
+opaque game-authored plain data, not a population lookup. `bond(owner, mount, cargo)`
+refuses an unknown or already-bonded mount. Any number of mounts may share an
+owner. `update(mount, cargo)` replaces cargo in place; no framework operation
+interprets trust, names or other cargo fields. `release(mount)` removes the whole
+bond without history, leaving the living mount free to bond again.
+
+`lookup(mount)` returns a frozen `{ owner, mount, cargo }` record or null;
+`ownerOf(mount)` returns its owner or null (use lookup to distinguish a null
+owner). `mounts(owner)` returns frozen bond records in bond order; `count()`
+counts all bonds and `count(owner)` counts that owner's stable. Owner comparison
+is structural plain-data equality without coercion. Inputs and snapshots are
+detached; authored cargo survives JSON save/restore verbatim.
+
+Ordinary frozen `mount.bonded`, `mount.released` and `mount.updated` receipts
+follow committed state. Update receipts contain `{ mount, previous, data }`;
+bond/release receipts contain the bond record. Retirement silently drops only
+the retired mount's bond. The twenty-fourth saved authority restores after
+entities with fresh population links and the ordinary subscription bridge.
+There is no riding state, motion/space, pet behavior, allocator, transaction
+enrollment or history here: battle pets are a separate authority.
+[Contract tests](tests/mounts.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## Battle pets
+
+Import `PetSystem` from `src/systems/pets.js` with `{ entities, events }`.
+Taming is the game's name for `bond(owner, pet, cargo)`: the pet must be a
+living population individual and may have only one owner; owners are opaque
+plain data and may bond any number of pets. Cargo is authored data, copied
+verbatim and never interpreted. `update(pet, cargo)` re-authors it in place.
+
+`select(owner, pet)` requires that owner's bond and swaps freely. Unlike
+hotbar selection, `active(owner)` is a saved fact returning an identity or null.
+`lookup(pet)` returns the frozen `{ owner, pet, cargo }` bond or null;
+`ownerOf(pet)`, `pets(owner)` and `count(owner)` derive owner views;
+`count()` counts all bonds. Use lookup to distinguish an authored null owner.
+`release(pet)` permits rebonding without history. Release and ordinary entity
+retirement clear the active fact with its bond without a selection receipt.
+
+Frozen ordinary `pet.bonded`, `pet.updated`, `pet.released` and `pet.selected`
+receipts observe committed state. Update uses `{ pet, previous, data }`;
+selection uses `{ owner, pet, previous }`, where previous is an identity or null.
+The twenty-fifth default saved authority restores after entities, preserving
+all earlier dependencies and encounters-last. Fresh restore is silent and
+rejects orphan selections or multiple active pets for one owner. No combat,
+progression policy, DOM, dependencies or transaction enrollment lives here.
+[Contract tests](tests/pets.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## NPC player-level scaling rides leveling and stats
+
+NPC player-level scaling is a dissolved pattern, not a new system. See
+[tests/npc-scaling-pattern.test.js](tests/npc-scaling-pattern.test.js). Population
+identities belong to entities, numbers belong only to stats, and intent belongs
+to minds. The game subscribes to `level.gained` on its player event lane and
+uses an authored plain-data level/kind table to call NPC `StatBlock.setBase`.
+The formula stays game-side; no framework scaling writer or module is added.
+
+The proofs cover two independent population NPCs, preserved modifier recipes,
+reader results, multiple crossed levels, unsubscribing, and JSON snapshot/restore
+of entities, player level/stats and game-bound NPC blocks. Restore saves already
+authored bases, not policy history; rebind game subscriptions to the fresh graph.
+Save between operations, never during the level event. The player-linked block
+is not mutated by this observer. Events identify a curve, not a player: games
+with several players must explicitly route their event lanes.
+
+This remains 33 systems and twenty-five default saved authorities. The example
+composes existing snapshot/restore APIs; it does not add a default per-NPC save
+entry, automatic spawn scaling, combat rebalance, or a multiplayer router.
+
+## World interaction pattern
+
+World interaction dispatcher is a dissolved pattern, not a new system. See
+[tests/world-interaction-pattern.test.js](tests/world-interaction-pattern.test.js).
+Input and space are game-owned: the game resolves the live population identity
+from its own spatial data. Registered minds choose authored intent data (the
+verb), one edge per explicit think. Permission uses the dialogue condition
+dialect against game-supplied facts, the same lane as settlement service gates;
+the proof uses those guards in minds and rechecks current permission game-side.
+The looked-at object is an unsaved moment, following targeting, not a bond,
+roster or ledger. Effects are game-side; prompts belong to the rendering era.
+
+The proof routes two kinds to different game handlers by verb data alone,
+refuses effects when permission is absent or revoked, checks ordinary frozen
+mind receipts and repeated interactions without accumulation, then restores
+population and mind cursors through their existing JSON snapshot/restore APIs.
+Neither selection, perception, prompts nor effect history enters those saves.
+Only the ordinary population and mind cursor persist: no interaction-owned
+truth, snapshot, manifest entry or new production module is needed.
+This remains 33 systems and twenty-five default saved authorities.
