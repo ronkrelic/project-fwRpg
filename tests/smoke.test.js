@@ -1,8 +1,6 @@
 /**
  * Import and boundary smoke checks for the core and gameplay systems.
  * Keep the explicit import list in sync when adding a new public module.
- * Import and boundary smoke checks for the core and gameplay systems.
- * Keep the explicit import list in sync when adding a new public module.
  * Source scanning is intentionally simple; behavioral tests live beside this file.
  * @module tests/smoke
  */
