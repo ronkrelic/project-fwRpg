@@ -134,15 +134,52 @@ consumption and health restoration. Probes remain pure; failed multi-yield
 catches grant nothing and start no cooldown. Saved remaining cooldowns rebase
 onto the injected clock, not elapsed offline time.
 
-Boundaries remain explicit: gathering gates support level, stat and talent
-requirements, not bait-item ownership. Harvest does not consume bait. A normal
-crafting recipe can exchange bait for fish atomically, but it has no spot
-cooldown; calling crafting and gathering separately is not an atomic cast.
-Bait ownership/consumption tied to a cast therefore remains a seam, alongside
-rarity rolls (these catches are deterministic, not weighted tables),
-depletion/respawn, fishing skill/XP, weather/time gating through the calendar
-seam, and the rendering-era minigame. No random policy, new state authority,
-save-format label, or fishing production module is introduced here.
+**Bait-per-cast is closed at the pattern boundary.** The example's separate
+spot policy supplies an optional stackable bait key; it is NOT a gathering node
+field. Without bait policy, the example still calls plain `harvest()` unchanged.
+With bait policy, one synchronous `runTransaction` enrolls:
+
+```js
+[
+  { name: 'Cast river inventory', authority: items, request: [
+    { type: 'remove', item: spot.baitKey, count: 1 },
+    ...node.yields.map(({ item, quantity }) => ({ type: 'add', item, count: quantity }))
+  ] },
+  { name: 'Cast river harvest', authority: gathering, request: { nodeKey: spot.nodeKey } }
+]
+```
+
+Read `node` from `gathering.nodes()`, not a second catch table. Gathering's
+additive plan/install/publish surface owns ONLY the cooldown transition and its
+ordinary frozen `gathering.gathered` receipt. Its low-level plan is one half of
+a harvest: callers MUST pair it with ledger commands granting the exact authored
+yields in the SAME transaction. The ledger owns all bait and catch state and
+validates final capacity, including room freed by spent bait. Gathering validates
+the live rod/stat/level/talent gates and cumulative cooldown state. This split
+avoids nested transactions and competing ledger drafts; never call `harvest()`
+from a planner, and never enroll the cooldown half alone as a complete cast.
+
+Per the owner's ruling, gathering is the first gameplay system enrolled for this
+cast closure because its cooldown and ledger commits are one act. Every install
+finishes before any publication. This enrollment order publishes `item.removed`,
+the ordinary `item.added` catch events, then `gathering.gathered`; every observer
+already sees bait gone, the complete catch, and the spent cooldown. Missing bait
+or a failed rod/cooldown/capacity gate names the cast, leaves all state untouched,
+and publishes nothing. Repeated gathering enrollment stages cumulative cooldowns;
+ordinary harvest mutations are guarded through the final transaction publication.
+No transaction-level event or unique-fish import is involved: fish stay stacks.
+
+The appended atomic-cast tests record every relevant notification and assert
+outside EventBus callbacks, so observer exception isolation cannot hide a failed
+no-window proof. They also cover dry runs, a late refusal after cooldown planning,
+a full pack whose bait frees catch space, unchanged unbaited deterministic yields,
+and catch/cooldown JSON round-trips. The earlier standalone crafting exchange
+remains a boundary counterexample, not the baited-cast implementation.
+
+Remaining seams are rarity rolls (these catches are deterministic, not weighted
+tables), depletion/respawn, fishing skill/XP, weather/time gating through the
+calendar seam, and the rendering-era minigame. No random policy, new state
+authority, save-format label, or fishing production module is introduced here.
 
 
 ## Mail rides items and banking
@@ -220,14 +257,34 @@ instances survive JSON save/restore through the existing items manifest entry
 beside all seventeen default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
-**Honest paid-repair boundary:** the general core transaction coordinator has
-landed. It can stage material removals and complete same-serial instance-data
-replacement together, installing all state before any observer runs. Crafting
+**Atomic material-cost repair is closed.** The appended paid-repair pattern in
+[tests/durability.test.js](tests/durability.test.js) reads a game-authored material
+table and enrolls one ledger operation in one `runTransaction`:
+
+```js
+[{ name: 'Repair ' + serial, authority: items, request: [
+  ...rule.materials.map(({ item, quantity }) => ({ type: 'remove', item, count: quantity })),
+  { type: 'updateInstanceData', serial, data: completeRepairedData }
+] }]
+```
+
+The complete replacement spreads unrelated current instance data, removes the
+example's wear field, sets the authored repaired durability and clears broken.
+It does not mint a serial, replace the item, touch equipment, or derive a second
+stat authority. The ledger plans every material debit and the whole payload
+before installation. Insufficient materials or invalid data name the repair and
+leave the broken sword, materials, equipment and stats untouched, with no events.
+Success installs once, then publishes ordinary `item.removed` events in authored
+material order followed by `item.updated`. Recording observers see the materials
+debited AND the sword already repaired from the very first notification; the old
+two-commit window never opens. The repaired payload and original serial still
+round-trip through the existing ledger snapshot/restore path.
+
+The earlier direct remove-then-update test remains an explicit counterexample:
+those separate calls are still TWO commits. The new compound repair, not that
+counterexample or a generic transaction dry run, proves the closure. Free repair
+and the original wear/broken/gate/persistence tests remain unchanged. Crafting
 still exchanges stacks; unique outputs and existing-serial edits are not recipe
-vocabulary. Calling remove followed by updateInstanceData directly remains TWO
-commits, not an atomic repair. The durability material-repair and fishing
-bait-per-cast pattern closures build on the coordinator next; neither pattern
-closure is part of this build. The base wear/broken/same-serial repair/persistence
-pattern remains unchanged. The generic compound dry run is proved in
-[tests/transactions.test.js](tests/transactions.test.js), not substituted for
-those later game-policy examples.
+vocabulary. Repair required no production change; only gathering gained additive
+transaction participation for the fishing closure. No save-format version or
+migration, manifest entry, dependency, or transaction-level event was added.
