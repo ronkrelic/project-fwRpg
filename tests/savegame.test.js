@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { EntityRegistry } from '../src/systems/entities.js';
 import { SlayerSystem } from '../src/systems/slayer.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
 import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
@@ -42,7 +43,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all twenty stateful systems and a second actor with the SAME authored data. */
+/** Build all twenty-one stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -124,14 +125,15 @@ function world(populate = true) {
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
   const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
-  const systems = { slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const entities = new EntityRegistry({ events });
+  const systems = { entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    slayer: {},
+    entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -146,6 +148,8 @@ function world(populate = true) {
       combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
   };
   if (populate) {
+    // Retired gaps prove the whole-world manifest preserves the mint continuation.
+    entities.retire(entities.spawn('departed')); entities.spawn('rat'); entities.spawn('bat');
     // Claim once, then retain a completed-unclaimed task through whole-graph restore.
     slayer.assign({ kind: 'rat', required: 1, reward: { gold: 2 } });
     slayer.recordKill('rat'); slayer.claim();
@@ -185,7 +189,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(savedEvents, [{ keys: a.authored.saveOrder }]);
   const r = b.coordinator.restore(save, b.services);
   for (const key of Object.keys(r)) assert.notEqual(r[key], b[key], key);
-  // Prove the entire eighteen-entry graph, not only the new trophy case.
+  // Prove the entire twenty-one-entry graph, not only the new trophy case.
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   assert.deepEqual(r.achievements.list('hero'), ['survivor']);
   assert.deepEqual(r.achievements.list('foe'), ['secret-victory']);
@@ -233,7 +237,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
 });
 
 test('default data excludes transient services and documents all eighteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -363,7 +367,7 @@ test('full eighteen-entry save rebases gathering alongside abilities and binds o
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -465,7 +469,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   b.events.subscribe('achievement.earned', p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
@@ -479,4 +483,18 @@ test('achievements interleave conditions restore across the complete eighteen-en
   bad.achievements.characters[0].earned.push('unknown');
   assert.throws(() => b.coordinator.restore(bad, b.services), /achievements/);
   assert.deepEqual(b.coordinator.save(), old);
+});
+
+/** Population is restored before reference holders without rebinding existing peers. */
+test('entity population joins default world save early, fresh and silent', () => {
+  const a = world(); const b = world(false); const seen = [];
+  b.events.subscribe('entity.spawned', value => seen.push(value));
+  b.events.subscribe('entity.retired', value => seen.push(value));
+  const saved = a.coordinator.save(); const r = b.coordinator.restore(saved, b.services);
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'entities');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
+  assert.notEqual(r.entities, b.entities); assert.equal(b.entities.count(), 0);
+  assert.deepEqual(r.entities.snapshot(), saved.entities); assert.equal(r.entities.count(), 2);
+  assert.equal(r.entities.exists('entity:1'), false); assert.deepEqual(seen, []);
+  assert.equal(r.entities.spawn('rat'), 'entity:4'); assert.equal(seen.length, 1);
 });
