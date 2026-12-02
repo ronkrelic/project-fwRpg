@@ -311,6 +311,11 @@ export class InventoryLedger {
    * and optional {validateOnly:true} as its second argument. It removes ALL inputs
    * before granting output, allowing freed slots to satisfy final capacity. Repeated
    * inputs reject; output may also be an input, but cannot fund its own consumption.
+   * The additive grant/batch form {inputs:[], outputs:[{item,quantity}, ...]}
+   * permits empty inputs, but requires nonempty outputs. Old recipe/trade forms
+   * retain their validation. This keeps gathering capacity and commit authority
+   * here: never loop live add calls for a multi-yield harvest. All additions run
+   * on the same invisible draft; a later overflow discards every earlier yield.
    * Validation-only runs the identical draft path without writes or notifications.
    * No currency counter is invented for recipes. The old four-argument trade call
    * remains unchanged. Hand-editors: never loop committing exchanges to make a recipe;
@@ -330,17 +335,22 @@ export class InventoryLedger {
   exchangeStack(key, count, currency, delta) {
     if (this.#exchanging) throw new Error('Ledger exchange already in progress');
     const batch = typeof key === 'object' && key !== null;
-    let recipe;
+    let recipe; let outputs;
     if (batch) {
       recipe = copyData(key);
-      if (Object.keys(recipe).some(name => !['inputs', 'output'].includes(name))
-        || !Array.isArray(recipe.inputs) || !recipe.inputs.length || !recipe.output) throw new TypeError('Invalid stack exchange recipe');
+      // Presence selects the new form; mixing singular and plural is an error.
+      const multiple = Object.hasOwn(recipe, 'outputs');
+      const allowed = multiple ? ['inputs', 'outputs'] : ['inputs', 'output'];
+      if (Object.keys(recipe).some(name => !allowed.includes(name))
+        || !Array.isArray(recipe.inputs) || (!multiple && !recipe.inputs.length)
+        || (multiple ? !Array.isArray(recipe.outputs) || !recipe.outputs.length : !recipe.output)) throw new TypeError('Invalid stack exchange recipe');
+      outputs = multiple ? recipe.outputs : [recipe.output];
       if (count !== undefined && (!count || typeof count !== 'object' || Array.isArray(count)
         || Object.keys(count).some(name => name !== 'validateOnly')
         || (count.validateOnly !== undefined && typeof count.validateOnly !== 'boolean'))) throw new TypeError('Invalid exchange options');
       if (currency !== undefined || delta !== undefined) throw new TypeError('Recipe exchanges have no currency arguments');
       const seen = new Set();
-      for (const value of [...recipe.inputs, recipe.output]) {
+      for (const value of [...recipe.inputs, ...outputs]) {
         if (!value || typeof value !== 'object' || Array.isArray(value)
           || Object.keys(value).sort().join(',') !== 'item,quantity') throw new TypeError('Invalid exchange item');
         assertKey(value.item); quantity(value.quantity);
@@ -363,7 +373,8 @@ export class InventoryLedger {
         // Draft removals are invisible; a later shortage/capacity failure discards
         // the whole draft and its queued events, including earlier removals.
         for (const input of recipe.inputs) draft.remove(input.item, input.quantity);
-        draft.add(recipe.output.item, recipe.output.quantity);
+        // Only install the draft after the LAST output has passed ledger validation.
+        for (const output of outputs) draft.add(output.item, output.quantity);
         if (count?.validateOnly) return;
       } else {
         if (count > 0) draft.add(key, count);
