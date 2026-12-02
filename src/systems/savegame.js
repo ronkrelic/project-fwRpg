@@ -57,9 +57,10 @@ import { EncounterSystem } from './encounters.js';
 import { GatheringSystem } from './gathering.js';
 import { CharacterSystem } from './character.js';
 import { ConditionSystem } from './conditions.js';
+import { AchievementSystem } from './achievements.js';
 
 /**
- * Authored default ordering data, separate from execution. Sixteen saved entries.
+ * Authored default ordering data, separate from execution. Seventeen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -81,7 +82,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'factions', type: 'FactionSystem' },
     { key: 'gathering', type: 'GatheringSystem' },
     { key: 'character', type: 'CharacterSystem' },
-    { key: 'conditions', type: 'ConditionSystem' }
+    { key: 'conditions', type: 'ConditionSystem' },
+    { key: 'achievements', type: 'AchievementSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -101,6 +103,8 @@ export const DEFAULT_MANIFEST = freezeData({
     // Conditions snapshot is PURE: keep expired-but-unsettled recipes alongside stats.
     // Late capture after identity does not change expiry-first authority ordering.
     'conditions', // Fifteenth: remaining time plus pending settlement; no hidden ticks.
+    // Trophy cases have no linked recipe effects; retain the established encounters-last rule.
+    'achievements', // Seventeenth entry, after conditions in both orders; pure earned sets only.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -126,13 +130,14 @@ export const DEFAULT_MANIFEST = freezeData({
     // Keep existing relative order and encounters last; no new expiry/stat side effects.
     'dialogue', // Bind condition/effect services after quests and other authorities.
     'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
+    'achievements', // Independent earned sets; preserve all earlier dependencies and encounters-last.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -159,7 +164,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the fourteen keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the seventeen keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
