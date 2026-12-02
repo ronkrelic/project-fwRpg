@@ -50,6 +50,7 @@ import { TalentSystem } from './talents.js';
 import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
+import { EntityRegistry } from './entities.js';
 import { SlayerSystem } from './slayer.js';
 import { QuestLog } from './quests.js';
 import { DialogueRunner } from './dialogue.js';
@@ -70,6 +71,7 @@ import { HotbarSystem } from './hotbar.js';
 export const DEFAULT_MANIFEST = freezeData({
   // Type names are documentation/data, not executable factories or saved fields.
   entries: [
+    { key: 'entities', type: 'EntityRegistry' },
     { key: 'items', type: 'InventoryLedger' },
     { key: 'stats', type: 'StatBlock' },
     { key: 'talents', type: 'TalentSystem' },
@@ -93,6 +95,7 @@ export const DEFAULT_MANIFEST = freezeData({
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
+    'entities', // Independent population and durable serial continuation; no peer reads.
     'pools', // Capture pending regen elapsed after expiry; snapshot does NOT tick regen.
     'stats', // Capture resulting bases and modifiers, never pre-expiry recipes.
     'talents', // Ownership/points accompany captured recipes; snapshot never syncs leveling.
@@ -119,6 +122,8 @@ export const DEFAULT_MANIFEST = freezeData({
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
+    // Population must exist before any future reference-holder is constructed.
+    'entities',
     // Identity has no stat dependency on restore: recipes already belong to saved stats.
     // Restore it FIRST so every fresh eligibility service belongs to this character.
     // Keep all prior relative dependencies, especially encounters-last, unchanged.
@@ -152,7 +157,7 @@ export const DEFAULT_MANIFEST = freezeData({
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
-const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
+const types = { EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
   SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
@@ -180,7 +185,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the twenty keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the twenty-one keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
