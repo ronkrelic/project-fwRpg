@@ -26,7 +26,7 @@ function world() {
   const registry = new DefinitionRegistry();
   registerStat(registry, { key: 'hp', name: 'HP', base: 10, integer: true, min: 0 });
   registerStat(registry, { key: 'attack', name: 'Attack', base: 2, integer: true });
-  registerCurve(registry, { key: 'hero', thresholds: [0, 10, 30], growth: [[], [], []] });
+  registerCurve(registry, { key: 'hero', name: 'Hero', thresholds: [0, 10, 30], growth: [[], [], []] });
   const block = prefix => new StatBlock({ registry, events,
     ids: new SerialIdGenerator(prefix), keys: ['hp', 'attack'] });
   const player = block('player');
