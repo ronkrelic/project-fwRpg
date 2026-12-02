@@ -103,13 +103,13 @@ export const DEFAULT_MANIFEST = freezeData({
     'slayer', // Independent task/streak snapshot; no reward authority is read.
     'quests', // Claim cursors accompany ledger/XP, only between whole operations.
     'trading', // Depletion accompanies the same saved player ledger.
-    'gathering', // Eleventh: capture remaining cooldowns beside ledger consumers, between complete harvests.
+    'gathering', // Twelfth: capture remaining cooldowns beside ledger consumers, between complete harvests.
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
     'factions', // Independent explicit-change standings; late, before final lifecycle capture.
-    'character', // Fourteenth: inert identity capture; preserve expiry-first and encounters-last.
+    'character', // Fifteenth: inert identity capture; preserve expiry-first and encounters-last.
     // Conditions snapshot is PURE: keep expired-but-unsettled recipes alongside stats.
     // Late capture after identity does not change expiry-first authority ordering.
-    'conditions', // Fifteenth: remaining time plus pending settlement; no hidden ticks.
+    'conditions', // Sixteenth: remaining time plus pending settlement; no hidden ticks.
     // Trophy cases have no linked recipe effects; retain the established encounters-last rule.
     'achievements', // Seventeenth entry, after conditions in both orders; pure earned sets only.
     // Explicit membership is independent; follow achievements, preserving encounters-last.
