@@ -59,18 +59,19 @@ test('every public core and gameplay export remains importable', () => {
 });
 test('default save manifest is plain authored ordering data', () => {
   // Combat, crafting, calendar and consumption stay stateless; groups is the eighteenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'character');
-  assert.equal(DEFAULT_MANIFEST.saveOrder[14], 'character');
+  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'entities');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[1], 'character');
+  assert.equal(DEFAULT_MANIFEST.saveOrder[15], 'character');
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
   assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'learned' && entry.type === 'LearnedSystem'));
   assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'gathering' && entry.type === 'GatheringSystem'));
-  assert.equal(DEFAULT_MANIFEST.saveOrder[11], 'gathering');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[13], 'gathering');
-  assert.equal(DEFAULT_MANIFEST.saveOrder[4], 'learned');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[7], 'learned');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[1], 'conditions');
-  assert.equal(DEFAULT_MANIFEST.saveOrder[15], 'conditions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder[12], 'gathering');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[14], 'gathering');
+  assert.equal(DEFAULT_MANIFEST.saveOrder[5], 'learned');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[8], 'learned');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[2], 'conditions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder[16], 'conditions');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'conditions' && e.type === 'ConditionSystem'));
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-4), 'achievements');
