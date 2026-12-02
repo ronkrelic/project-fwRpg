@@ -7,6 +7,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as events from '../src/core/events.js';
+ * Import and boundary smoke checks for the core and gameplay systems.
+ * Keep the explicit import list in sync when adding a new public module.
+ * Source scanning is intentionally simple; behavioral tests live beside this file.
+ * @module tests/smoke
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as events from '../src/core/events.js';
 import * as clock from '../src/core/clock.js';
 import * as random from '../src/core/random.js';
 import * as identity from '../src/core/identity.js';
@@ -40,7 +48,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 // Conditions is the nineteenth gameplay system and sixteenth saved authority.
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
-// Achievements is the twenty-fourth gameplay system and seventeenth saved authority.
+// Achievements is the twenty-fiveth gameplay system and seventeenth saved authority.
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 // Calendar interprets time only; it adds no saved authority.
 import { Calendar, toCalendarTime, fromCalendarTime } from '../src/systems/calendar.js';
@@ -49,6 +57,7 @@ import { ConsumptionSystem, registerConsumable } from '../src/systems/consumptio
 // Summons owns live unsaved rosters; the saved manifest remains sixteen entries.
 import { SummonSystem, registerSummon } from '../src/systems/summons.js';
 // Banking is a stateless cross-ledger verb; each vault remains a game-owned ledger.
+import { PetSystem } from '../src/systems/pets.js';
 import { MountSystem } from '../src/systems/mounts.js';
 import { MindSystem, registerBehavior } from '../src/systems/minds.js';
 import { BankingSystem } from '../src/systems/banking.js';
@@ -61,7 +70,7 @@ test('every public core and gameplay export remains importable', () => {
 });
 test('default save manifest is plain authored ordering data', () => {
   // Combat, crafting, calendar and consumption stay stateless; groups is the eighteenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'entities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder[1], 'character');
   assert.equal(DEFAULT_MANIFEST.saveOrder[15], 'character');
@@ -76,8 +85,8 @@ test('default save manifest is plain authored ordering data', () => {
   assert.equal(DEFAULT_MANIFEST.saveOrder[16], 'conditions');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'conditions' && e.type === 'ConditionSystem'));
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-7), 'achievements');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-7), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-8), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-8), 'achievements');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'achievements' && e.type === 'AchievementSystem'));
   assert.equal(typeof AchievementSystem, 'function'); assert.equal(typeof registerAchievement, 'function');
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
