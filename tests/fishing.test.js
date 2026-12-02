@@ -116,7 +116,8 @@ test('fishing: cooldown restore rebases remaining durations onto a new manual cl
   assert.equal(restored.canHarvest('river').remainingMs, 60);
   assert.equal(restored.canHarvest('lake').remainingMs, 260);
   clock.advance(59); assert.equal(restored.canHarvest('river').remainingMs, 1);
-  clock.advance(1); assert.equal(restored.harvest('river').cooldownExpiresAt, 90200);
+  // A fresh cast starts at load epoch + remaining time, then adds its duration.
+  clock.advance(1); assert.equal(restored.harvest('river').cooldownExpiresAt, 90160);
   assert.equal(restored.canHarvest('lake').remainingMs, 200);
   clock.advance(200); assert.equal(restored.canHarvest('lake').available, true);
 });
