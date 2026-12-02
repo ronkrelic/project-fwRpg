@@ -262,7 +262,13 @@ export class TalentSystem {
     // if the stat authority rejects; it guarantees fail-before-write semantics.
     this.#owned.add(key); this.#spent++;
     try {
-      try { this.#stats.replaceModifiers([], recipes); }
+      try {
+        if (data.grants?.length) {
+          // Knowledge preflights the WHOLE batch before any grant or stat write.
+          // Staged ownership lets a granted ability require this same talent.
+          this.#learned.grantAll(data.grants, 'talent:' + key, () => this.#stats.replaceModifiers([], recipes));
+        } else this.#stats.replaceModifiers([], recipes);
+      }
       catch (error) { this.#owned.delete(key); this.#spent--; throw error; }
       this.#events.publish('talent.chosen', freezeData({ key, available: this.pointsAvailable, spent: this.#spent }));
       return key;
