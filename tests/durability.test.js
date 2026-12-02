@@ -309,8 +309,10 @@ test('durability: worn and broken instances round-trip beside the complete save 
   assert.equal(restored.items.count('potion'), 2);
   assert.ok(Object.isFrozen(restored.items.getInstance(worn.serial).data.inscription));
   // Saving the fresh graph checks every manifest authority, not only inventory.
-  const again = createDefaultManifest(restored);
-  again.entries.push({ key: 'enemy', system: restored.enemy });
+  // Custom actors are not default authorities; bind them explicitly below.
+  const { enemy, ...defaults } = restored;
+  const again = createDefaultManifest(defaults);
+  again.entries.push({ key: 'enemy', system: enemy });
   for (const order of [again.saveOrder, again.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   assert.deepEqual(new SaveGame({ manifest: again, events: w.events }).save(), saved);
   repair(restored, broken.serial);
