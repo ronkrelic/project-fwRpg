@@ -22,7 +22,7 @@ and advances ticks through one face; it never talks to a network. The direction
 in this same repo is LocalHost for solo (in-process, zero network), ConsensusHost
 for 2-4 player deterministic P2P co-op, and ServerHost for 30-40 player authoritative
 online play. LocalHost is implemented; ServerHost and ConsensusHost are still to come.
-No networking or new gameplay system is introduced.
+No new gameplay system is introduced; the Node-only transport is separate below.
 
 Hosts are not systems and own no durable truth. The census remains **33 systems
 and 25 saved authorities**; its Todo remains **None**. Host/session/connection
@@ -52,8 +52,8 @@ sending. Author granular records so private fields never ride in a shared record
 The game explicitly publishes committed events; it also authorizes received wishes.
 Trusted authenticated application code supplies join(id, character, transport),
 not client-provided identity. The injected seam is only send(message) plus
-onReceive(callback) returning unsubscribe; disconnect is explicit. Real transport,
-authentication and the hand-written WebSocket adapter are still to come.
+onReceive(callback) returning unsubscribe; disconnect is explicit. Authentication
+and application authorization remain the game server's responsibility.
 
 Version-one frozen JSON envelopes carry monotonically increasing global sequence
 numbers. Events link to the previous SENT sequence for that view, so intentional
@@ -65,6 +65,26 @@ All callbacks are synchronous. A broken send ends only its session; already
 accepted wishes remain the host's responsibility. There are no timers, sockets,
 platform APIs or external dependencies. This is machinery, not ServerHost or
 ConsensusHost, and does not change the **33 systems / 25 saved authorities** census.
+
+The third build adds a hand-rolled [RFC 6455 WebSocket transport](src/hosts/transport/websocket.js)
+with [codec and real localhost socket proofs](tests/websocket.test.js). The whole
+repo preserves its zero-dependency law: package.json has no dependencies. This is
+the first deliberately **Node-only, server-side** module; nothing browser-facing
+imports it. Browser clients use the platform's **native WebSocket**, never this
+Node connector. ServerHost and ConsensusHost are still to come.
+
+The transport exports pure frame/fragmentation codecs, HTTP upgrade acceptance,
+attachWebSocketServer(httpServer, onConnection, options), a bounded connection
+wrapper, and connectWebSocket(wsUrl, options) for Node testing/tooling. Use
+jsonTransport(connection) for the existing synchronous send/onReceive seam.
+Application code owns origin/authentication policy (the authorize callback),
+trusted session identity and disconnect wiring. No transport state is saved.
+The default message limit is 1 MiB, the outbound queue is bounded at 4 MiB,
+and incomplete close handshakes have a one-second destruction deadline. Masks
+and handshake nonces use injectable Node cryptographic entropy; codecs remain
+pure. This minimal connector supports ws://, not TLS, extensions, compression or
+subprotocol negotiation; put production TLS termination in front of the server.
+The census remains **33 systems / 25 saved authorities**.
 
 ## Core transaction coordinator
 
