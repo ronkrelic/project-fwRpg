@@ -38,25 +38,31 @@ import { LearnedSystem, registerLearningGate } from '../src/systems/learned.js';
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 // Identity is the fifteenth saved authority and eighteenth gameplay system.
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
+// Conditions is the nineteenth gameplay system and sixteenth saved authority.
+import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass, ConditionSystem, registerCondition]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
-  // Combat and crafting stay stateless; character is the fifteenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
+  // Combat and crafting stay stateless; conditions is the sixteenth saved authority.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'character');
   assert.equal(DEFAULT_MANIFEST.saveOrder[13], 'character');
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
   assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'learned' && entry.type === 'LearnedSystem'));
   assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'gathering' && entry.type === 'GatheringSystem'));
   assert.equal(DEFAULT_MANIFEST.saveOrder[10], 'gathering');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[11], 'gathering');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[12], 'gathering');
   assert.equal(DEFAULT_MANIFEST.saveOrder[4], 'learned');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder[6], 'learned');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[7], 'learned');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[1], 'conditions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder[14], 'conditions');
+  assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'conditions' && e.type === 'ConditionSystem'));
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
   assert.ok(Object.isFrozen(DEFAULT_POINTS_BY_LEVEL));
   assert.ok(Object.isFrozen(DEFAULT_RANKS.default[0]));
