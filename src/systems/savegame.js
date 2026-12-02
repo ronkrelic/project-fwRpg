@@ -56,9 +56,10 @@ import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
 import { GatheringSystem } from './gathering.js';
 import { CharacterSystem } from './character.js';
+import { ConditionSystem } from './conditions.js';
 
 /**
- * Authored default ordering data, separate from execution. Fifteen saved entries.
+ * Authored default ordering data, separate from execution. Sixteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -79,7 +80,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'encounters', type: 'EncounterSystem' },
     { key: 'factions', type: 'FactionSystem' },
     { key: 'gathering', type: 'GatheringSystem' },
-    { key: 'character', type: 'CharacterSystem' }
+    { key: 'character', type: 'CharacterSystem' },
+    { key: 'conditions', type: 'ConditionSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -96,6 +98,9 @@ export const DEFAULT_MANIFEST = freezeData({
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
     'factions', // Independent explicit-change standings; late, before final lifecycle capture.
     'character', // Fourteenth: inert identity capture; preserve expiry-first and encounters-last.
+    // Conditions snapshot is PURE: keep expired-but-unsettled recipes alongside stats.
+    // Late capture after identity does not change expiry-first authority ordering.
+    'conditions', // Fifteenth: remaining time plus pending settlement; no hidden ticks.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -103,6 +108,9 @@ export const DEFAULT_MANIFEST = freezeData({
     // Restore it FIRST so every fresh eligibility service belongs to this character.
     // Keep all prior relative dependencies, especially encounters-last, unchanged.
     'character',
+    // What is on the person follows who the person is. Inert restore needs NO stats.
+    // Bind/check recipes only after fresh stats and pools exist; never reinstall.
+    'conditions',
     'items', // First inventory authority; equipment and trading need its serials.
     'stats', // Independent stat authority; growth/recipes/maxima already included.
     'equipment', // Reconcile only against restored ledger and stats, not live ones.
@@ -124,7 +132,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -175,6 +183,8 @@ export function createDefaultManifest(systems) {
         const options = typeof supplied === 'function' ? supplied(r) : supplied;
         if (!options || typeof options !== 'object') throw new TypeError('Restore services required: ' + key);
         const linked = {};
+        // Conditions restores before authorities: never retain supplied stale peers.
+        if (key === 'conditions') { linked.stats = undefined; linked.pools = undefined; }
         // Override stale identity links just like the existing stat/level bindings.
         if (['talents', 'learned'].includes(key)) linked.character = r.character;
         if (['equipment', 'leveling', 'dialogue', 'talents', 'learned'].includes(key)) linked.stats = r.stats;
@@ -196,6 +206,8 @@ export function createDefaultManifest(systems) {
         // This position is for future live choices: bind only fresh staged peers,
         // never replay a grant that is already present in this same save.
         if (key === 'learned') r.talents.bindLearned(result);
+        // Stats owns saved condition recipes. Check/bind the new graph, not replay.
+        if (key === 'pools') r.conditions.bind({ stats: r.stats, pools: result });
         return result;
       }
     };
