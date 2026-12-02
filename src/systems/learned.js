@@ -33,6 +33,7 @@ import { DefinitionRegistry } from '../core/registry.js';
 import { registerAbility } from './abilities.js';
 import { LevelState } from './leveling.js';
 import { StatBlock } from './stats.js';
+import { CharacterSystem } from './character.js';
 import { TalentSystem } from './talents.js';
 
 // Authored gates only, never character knowledge. Weak ownership isolates registries.
@@ -53,7 +54,9 @@ function ability(registry, key) {
 }
 /** Validate the fixed gate vocabulary before inserting any authored table row. */
 function prerequisites(p) {
-  fields(p, ['minLevel', 'statAtLeast', 'talents'], []);
+  fields(p, ['minLevel', 'statAtLeast', 'talents', 'race', 'class'], []);
+  // Identity restrictions are single keys, not arrays: each character has exactly one.
+  for (const kind of ['race', 'class']) if (p[kind] !== undefined) assertKey(p[kind]);
   if (p.minLevel !== undefined && (!Number.isSafeInteger(p.minLevel) || p.minLevel < 1)) throw new RangeError('Invalid minLevel');
   if (p.statAtLeast !== undefined) {
     fields(p.statAtLeast, ['stat', 'value']); assertKey(p.statAtLeast.stat);
@@ -89,14 +92,14 @@ export function registerLearningGate(registry, data) {
 
 /** One character's ordered ledger; immutable definitions may be shared by characters. */
 export class LearnedSystem {
-  #registry; #leveling; #stats; #talents; #events; #keys;
+  #character; #registry; #leveling; #stats; #talents; #events; #keys;
   #known = new Map(); #busy = false;
   /**
    * Bind live services without learning, subscribing or modifying another authority.
-   * @param {object} options Registry/events, optional leveling/stats/talents and enumeration keys.
+   * @param {object} options Registry/events, optional character/leveling/stats/talents and enumeration keys.
    * @returns {LearnedSystem} Empty ledger. @throws {Error} Invalid services, keys or definitions.
    */
-  constructor({ registry, leveling, stats, talents, events, keys = [] } = {}) {
+  constructor({ character, registry, leveling, stats, talents, events, keys = [] } = {}) {
     if (!registry || typeof registry.get !== 'function') throw new TypeError('Ability registry required');
     if (!events || typeof events.publish !== 'function') throw new TypeError('Event bus required');
     if (leveling !== undefined && !(leveling instanceof LevelState)) throw new TypeError('LevelState required');
@@ -104,6 +107,8 @@ export class LearnedSystem {
     if (talents !== undefined && !(talents instanceof TalentSystem)) throw new TypeError('TalentSystem required');
     if (!Array.isArray(keys) || new Set(keys).size !== keys.length) throw new TypeError('Unique ability keys required');
     for (const key of keys) ability(registry, key);
+    if (character !== undefined && !(character instanceof CharacterSystem)) throw new TypeError('CharacterSystem required');
+    this.#character = character;
     this.#registry = registry; this.#leveling = leveling; this.#stats = stats;
     this.#talents = talents; this.#events = events; this.#keys = [...keys];
   }
@@ -128,6 +133,14 @@ export class LearnedSystem {
         if (!available.some(entry => entry.key === talent)) throw new Error('Unknown talent prerequisite: ' + talent);
         if (!owned.includes(talent)) unmet.push({ type: 'talents', key: talent, reason: 'Requires talent ' + talent });
       }
+    }
+    // Match learned/crafting's optional-service policy: absent authority is an
+    // explicit configuration error at use, not a passing gate or invented identity.
+    // No identity reads occur for old data, preserving the original ungated path.
+    for (const kind of ['race', 'class']) {
+      if (p[kind] === undefined) continue;
+      if (!this.#character) throw new Error('Character service required by ability ' + kind + ' prerequisite');
+      if (this.#character.who()?.[kind] !== p[kind]) unmet.push({ type: kind, key: p[kind], reason: 'Requires ' + kind + ' ' + p[kind] });
     }
     return unmet;
   }
