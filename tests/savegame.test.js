@@ -28,6 +28,7 @@ import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
+import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
 /** Make a key-based pair fixture; state lives in the adapter, never the coordinator. */
@@ -38,7 +39,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all sixteen stateful systems and a second actor with the SAME authored data. */
+/** Build all seventeen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -110,13 +111,19 @@ function world(populate = true) {
   registerCondition(registry, { key: 'glow', name: 'Glow', duration: { ms: 60 }, effects: { statModifiers: [{ stat: 'heritage', value: 2 }] } });
   registerCondition(registry, { key: 'oath', name: 'Oath', effects: { statModifiers: [{ stat: 'heritage', value: 3 }] } });
   const conditions = new ConditionSystem({ registry, stats, pools, self: 'hero', clock, events, tickMs: 10 });
-  const systems = { conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Earned sets are independent of condition recipes and all sixteen prior authorities.
+  registerAchievement(registry, { key: 'survivor', name: 'Survivor', description: 'Endure.' });
+  registerAchievement(registry, { key: 'secret-victory', name: 'Secret', description: 'Discover.', hidden: true });
+  const achievementKeys = ['survivor', 'secret-victory'];
+  const achievements = new AchievementSystem({ registry, events, keys: achievementKeys });
+  const systems = { achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
     character: { races: registry, classes: registry },
     gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
@@ -128,6 +135,7 @@ function world(populate = true) {
       combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
   };
   if (populate) {
+    achievements.earn('hero', 'survivor'); achievements.earn('foe', 'secret-victory');
     // Consume the same yield later to preserve the established fight/stock assertions.
     gathering.harvest('spring'); items.remove('potion', 1);
     factions.changeRep('guild', 65, 'story service');
@@ -151,7 +159,7 @@ function world(populate = true) {
 
 test('rich save restores fresh linked authorities and continues the exact fight', () => {
   const a = world(); const b = world(false); const seen = [];
-  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed', 'ability.learned']) {
+  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed', 'ability.learned', 'achievement.earned']) {
     b.events.subscribe(topic, payload => seen.push([topic, payload]));
   }
   const savedEvents = [];
@@ -161,6 +169,11 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(savedEvents, [{ keys: a.authored.saveOrder }]);
   const r = b.coordinator.restore(save, b.services);
   for (const key of Object.keys(r)) assert.notEqual(r[key], b[key], key);
+  // Prove the entire seventeen-entry graph, not only the new trophy case.
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
+  assert.deepEqual(r.achievements.list('hero'), ['survivor']);
+  assert.deepEqual(r.achievements.list('foe'), ['secret-victory']);
+  assert.deepEqual(b.achievements.list('hero'), []);
   assert.deepEqual(r.items.list(), a.items.list()); assert.equal(r.items.currency('gold'), 86);
   assert.deepEqual(r.equipment.snapshot(), a.equipment.snapshot());
   assert.equal(r.equipment.get('hand'), a.equipment.get('hand'));
@@ -203,8 +216,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all sixteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
+test('default data excludes transient services and documents all seventeen fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -328,13 +341,13 @@ test('full save binds future talent grants to restored knowledge without replayi
 });
 
 // A different epoch proves that no absolute clock or off-line interval is saved.
-test('full sixteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
+test('full seventeen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
   const a = world(); const b = world(false); const save = a.coordinator.save();
   b.clock.advance(90000);
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -352,7 +365,7 @@ test('full sixteen-entry save rebases gathering alongside abilities and binds on
 });
 
 /** Identity must lead staging and must never reinstall recipes already restored by stats. */
-test('full sixteen-entry save restores character first and binds live identity gates to fresh peers', () => {
+test('full seventeen-entry save restores character first and binds live identity gates to fresh peers', () => {
   const a = world(); const b = world(false);
   // Add gates to the receiving definitions only: historical restore must not teach.
   registerLearningGate(b.registry, { key: 'focus', prerequisites: { race: 'elf', class: 'warrior' } });
@@ -413,4 +426,41 @@ test('full save carries stacked rounds, rebased clock and indefinite conditions 
   r.conditions.advanceRounds(2); assert.equal(r.stats.get('heritage'), 6);
   assert.equal(r.conditions.has('oath'), true); r.conditions.remove('oath', 'cure');
   assert.equal(r.stats.get('heritage'), 3);
+});
+
+/** Conditions stage early and bind recipes before the independent trophy cases. */
+test('achievements interleave conditions restore across the complete seventeen-entry graph', () => {
+  const a = world(); const b = world(false); b.clock.advance(8000);
+  a.conditions.apply('ache'); a.achievements.earn('hero', 'secret-victory');
+  a.conditions.apply('glow'); a.conditions.advanceRounds(1);
+  const save = a.coordinator.save(); const order = []; const seen = [];
+  const services = { ...b.services };
+  for (const key of ['conditions', 'achievements']) {
+    services[key] = restored => {
+      order.push(key);
+      if (key === 'conditions') assert.equal(restored.achievements, undefined);
+      else {
+        assert.deepEqual(restored.conditions.snapshot(), save.conditions);
+        assert.equal(restored.stats.get('heritage'), a.stats.get('heritage'));
+      }
+      return b.services[key];
+    };
+  }
+  b.events.subscribe('achievement.earned', p => seen.push(p));
+  const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
+  assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
+  const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
+  assert.deepEqual(r.achievements.snapshot(), trophies);
+  const conditions = r.conditions.snapshot(); r.achievements.earn('foe', 'survivor');
+  assert.deepEqual(r.conditions.snapshot(), conditions);
+  assert.deepEqual(seen, [{ character: 'foe', key: 'survivor' }]);
+  assert.equal(a.achievements.has('foe', 'survivor'), false);
+  assert.equal(b.achievements.has('foe', 'survivor'), false);
+  // A late trophy-case refusal cannot mutate already-staged or live conditions.
+  const old = b.coordinator.save(); const bad = structuredClone(save);
+  bad.achievements.characters[0].earned.push('unknown');
+  assert.throws(() => b.coordinator.restore(bad, b.services), /achievements/);
+  assert.deepEqual(b.coordinator.save(), old);
 });
