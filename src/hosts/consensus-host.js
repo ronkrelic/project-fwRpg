@@ -216,6 +216,7 @@ export class ConsensusHost {
     }
     const reports = this.#exchange(this.#candidate);
     if (!reports) return wait();
+    if (reports.some(r => !r || typeof r.fingerprint !== 'string' || fingerprint(r.checkpoint) !== r.fingerprint)) throw new Error('Invalid state fingerprint report');
     const groups = new Map();
     reports.forEach((c, i) => { const key = fingerprint(c); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(i); });
     const majority = [...groups.values()].find(g => g.length > this.#roster.length / 2);
@@ -228,9 +229,9 @@ export class ConsensusHost {
         return this.#execute(); // Same canonical inputs, restored RNG and clock.
       }
       reports.forEach((c, i) => { if (!majority.includes(i)) this.#faults['@' + this.#roster[i]] = (this.#faults['@' + this.#roster[i]] || 0) + 1; });
-      this.#load(reports[majority[0]]);
+      this.#load(reports[majority[0]].checkpoint);
     }
-    this.#ties = 0; this.#checkpoint = reports[majority[0]]; this.#tick++; this.#candidate = null; this.#batch = null;
+    this.#ties = 0; this.#checkpoint = reports[majority[0]].checkpoint; this.#tick++; this.#candidate = null; this.#batch = null;
     const survivors = this.#roster.filter(id => (this.#faults['@' + id] || 0) < this.#limit);
     if (survivors.length !== this.#roster.length) {
       if (!survivors.includes(this.#id)) { this.#reason = 'Dropped after authored disagreement threshold'; return { ended: this.#reason }; }
@@ -242,7 +243,8 @@ export class ConsensusHost {
   #execute() {
     for (const batch of this.#batch) for (const wish of batch.wishes) this.#runner.enqueue(copyWish(wish));
     const count = this.#runner.tick(this.#batch[0].milliseconds);
-    this.#candidate = this.#capture(); this.#phase = 'output';
+    const checkpoint = this.#capture();
+    this.#candidate = freezeData({ fingerprint: fingerprint(checkpoint), checkpoint }); this.#phase = 'output';
     return count;
   }
   /**
