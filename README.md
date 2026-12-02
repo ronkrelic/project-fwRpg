@@ -66,3 +66,38 @@ rarity rolls (these catches are deterministic, not weighted tables),
 depletion/respawn, fishing skill/XP, weather/time gating through the calendar
 seam, and the rendering-era minigame. No random policy, new state authority,
 save-format label, or fishing production module is introduced here.
+
+
+## Mail rides items and banking
+
+Mail is authored data composed through items + banking, not a twenty-fourth
+system, just as fishing rides gathering. See [tests/mail.test.js](tests/mail.test.js).
+A sender mints a unique letter with `InventoryLedger.create('letter', data)`
+(the public verb is `create`, not `createInstance`). Its isolated JSON object
+payload holds at least `{from, body}`, optionally `arrivesAt` and other
+game-authored fields. `getInstance(serial).data` and `list()` expose immutable
+read views. Letters live beside stacks and coins in the same authority.
+
+A mailbox is an ordinary game-created ledger per owner. Mail owns no ledger,
+state, snapshot, or default manifest entry. Deliver with `BankingSystem.transfer`
+using the letter's explicit serial; include stacks and currencies in that SAME
+request for an atomic package. `preview` validates without delivering. The
+original sender-issued serial survives crossings and foreign-prefix persistence.
+An intermediate post-office ledger needs two explicit transfers; return-to-sender
+is simply a reverse transfer, not a separate verb or delivery mechanism. Games
+authorize access before calling banking.
+
+Delivery is instant. An `arrivesAt` field does not delay the transfer or tick
+anything: a game compares readable data with its injected manual clock before
+presenting the letter. An independently saved mailbox uses a custom ledger
+adapter appended to `createDefaultManifest`'s editable output, not a mail
+manifest entry. Delivery observers listen to `bank.transferred` or games publish
+their own event; there is no native mail event. Presentation is rendering-era.
+
+**Read/edit seam:** instance data is copied at mint and deeply frozen. There is
+no public instance-data edit/update verb today, so marking an existing letter
+read by editing its data is NOT currently supported. Editing a detached snapshot
+is not a live update API, and remove/import is not an update convention. The
+smallest candidate additive fix is `updateInstanceData(serial, data)`, reusing
+mint-time JSON validation/isolation with an explicit notification contract; it
+awaits the owner's ruling. No production change is made by this pattern.
