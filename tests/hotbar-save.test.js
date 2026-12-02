@@ -192,8 +192,8 @@ test('hotbar whole nineteen-authority round trip preserves bindings and discards
   assert.equal(r.groups.currentGroup('hero'), 'trail'); assert.equal(r.achievements.has('hero', 'survivor'), true);
   assert.deepEqual(r.encounters.advanceTurn(), a.encounters.advanceTurn());
   // New knowledge must be read from THIS save's fresh character authority.
-  r.learned.learn('rally'); r.hotbar.bind('hero', 3, { kind: 'ability', key: 'rally' });
-  assert.equal(a.learned.knows('rally'), false); assert.equal(b.learned.knows('rally'), false);
+  r.learned.learn('focus'); r.hotbar.bind('hero', 3, { kind: 'ability', key: 'focus' });
+  assert.equal(a.learned.knows('focus'), false); assert.equal(b.learned.knows('focus'), false);
   const serial = r.hotbar.list('hero')[2].binding.serial;
   const original = a.hotbar.snapshot(); const groups = r.groups.snapshot(); const trophies = r.achievements.snapshot();
   r.items.removeInstance(serial);
@@ -205,7 +205,7 @@ test('hotbar whole nineteen-authority round trip preserves bindings and discards
 /** Save and restore order are data: interleaved verbs cannot imply a cascade. */
 test('hotbar groups and achievements interleave in prescribed late restore order without replay', () => {
   const a = world(); const b = world(false);
-  a.groups.assignRole('trail', 'friend', 'healer'); a.hotbar.bind('hero', 1, { kind: 'ability', key: 'focus' });
+  a.groups.assignRole('trail', 'friend', 'healer'); a.hotbar.bind('hero', 1, { kind: 'ability', key: 'rally' });
   a.achievements.earn('hero', 'secret-victory'); a.hotbar.select('hero', 1); a.groups.clearRole('trail', 'hero');
   const saved = a.coordinator.save(); const order = []; const services = { ...b.services };
   for (const key of ['achievements', 'groups', 'hotbar', 'encounters']) {
