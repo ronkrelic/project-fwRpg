@@ -64,7 +64,7 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 32 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 33 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
@@ -72,6 +72,7 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 ### DONE
 
 - **mounts** — Durable one-owner-per-live-mount bonds, unlimited owner stables, opaque editable cargo and silent retirement cleanup; riding remains game-side.
+- **battle pets** — Durable owner bonds to live population pets, opaque editable cargo, saved swappable active selection and silent retirement cleanup; combat remains game-side.
 
 - **minds** — Kind-authored deterministic behavior states emit static intents from game-authored perception; per-entity cursors save and retire silently with the population.
 
@@ -116,7 +117,6 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
 - **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
 - **World interaction dispatcher** — Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks.
 
@@ -149,10 +149,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has twenty-four entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty-five entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, minds made twenty-two, settlements made twenty-three, and mounts makes twenty-four. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, settlements, mounts, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, minds made twenty-two, settlements made twenty-three, mounts made twenty-four, and pets makes twenty-five. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, settlements, mounts, pets, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -316,7 +316,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the twenty-four default authorities, with no durability adapter or new
+as one of the twenty-five default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -382,7 +382,7 @@ authority preserves live/completed-unclaimed task data and streak without
 replaying kills or paying rewards. Restore services are `slayer: {}`; the
 savegame coordinator supplies the staged events bus.
 
-The four TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+The two TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
 for the implementation coverage index and [slayer tests](tests/slayer.test.js)
 for executable lifecycle and transaction contracts.
 
@@ -524,5 +524,30 @@ bond/release receipts contain the bond record. Retirement silently drops only
 the retired mount's bond. The twenty-fourth saved authority restores after
 entities with fresh population links and the ordinary subscription bridge.
 There is no riding state, motion/space, pet behavior, allocator, transaction
-enrollment or history here: battle pets remain a separate future system.
+enrollment or history here: battle pets are a separate authority.
 [Contract tests](tests/mounts.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## Battle pets
+
+Import `PetSystem` from `src/systems/pets.js` with `{ entities, events }`.
+Taming is the game's name for `bond(owner, pet, cargo)`: the pet must be a
+living population individual and may have only one owner; owners are opaque
+plain data and may bond any number of pets. Cargo is authored data, copied
+verbatim and never interpreted. `update(pet, cargo)` re-authors it in place.
+
+`select(owner, pet)` requires that owner's bond and swaps freely. Unlike
+hotbar selection, `active(owner)` is a saved fact returning an identity or null.
+`lookup(pet)` returns the frozen `{ owner, pet, cargo }` bond or null;
+`ownerOf(pet)`, `pets(owner)` and `count(owner)` derive owner views;
+`count()` counts all bonds. Use lookup to distinguish an authored null owner.
+`release(pet)` permits rebonding without history. Release and ordinary entity
+retirement clear the active fact with its bond without a selection receipt.
+
+Frozen ordinary `pet.bonded`, `pet.updated`, `pet.released` and `pet.selected`
+receipts observe committed state. Update uses `{ pet, previous, data }`;
+selection uses `{ owner, pet, previous }`, where previous is an identity or null.
+The twenty-fifth default saved authority restores after entities, preserving
+all earlier dependencies and encounters-last. Fresh restore is silent and
+rejects orphan selections or multiple active pets for one owner. No combat,
+progression policy, DOM, dependencies or transaction enrollment lives here.
+[Contract tests](tests/pets.test.js) and [whole-world proofs](tests/savegame.test.js).
