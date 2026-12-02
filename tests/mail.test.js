@@ -245,20 +245,20 @@ test('mail: return to sender is an ordinary reverse transfer', () => {
   assert.equal(letter(w).serial, 'sender:2'); // Issuer high-water mark survives.
 });
 
-test('mail: immutable read views do not offer a marked-read data edit', () => {
+test('mail: mark delivered letter read through the ledger data authority', () => {
   const w = mailWorld(); const sent = letter(w);
-  const read = w.sender.getInstance(sent.serial);
-  assert.ok(Object.isFrozen(read)); assert.ok(Object.isFrozen(read.data));
-  assert.throws(() => { read.data.read = true; }, TypeError);
-  const save = w.sender.snapshot(); save.instances[0].data.read = true;
-  assert.equal(w.sender.getInstance(sent.serial).data.read, undefined);
-  // Coverage seam: no public instance-data update verb exists today. Editing
-  // a detached snapshot is not a live edit API. Do not remove/import to fake one.
-  // Smallest candidate, awaiting owner ruling: updateInstanceData(serial, data)
-  // with the mint path's JSON validation/isolation and an explicit event contract.
-  // Games can author read at mint; marking an existing letter read is NOT promised.
-  const authored = w.sender.create('letter', { from: 'sender', body: 'Known', read: true });
-  assert.equal(w.sender.getInstance(authored.serial).data.read, true);
+  w.bank.transfer(w.sender, w.mailbox, { instances: [sent.serial] });
+  const unread = w.mailbox.getInstance(sent.serial);
+  assert.ok(Object.isFrozen(unread.data));
+  assert.throws(() => { unread.data.read = true; }, TypeError);
+  // The game explicitly spreads old fields: updateInstanceData REPLACES, never
+  // silently merges. This is authored read-state, not a mail-owned read flag.
+  const read = w.mailbox.updateInstanceData(sent.serial, { ...unread.data, read: true });
+  assert.equal(read.key, sent.key); assert.equal(read.serial, sent.serial);
+  assert.deepEqual(read.data, { ...sent.data, read: true });
+  assert.deepEqual(w.mailbox.getInstance(sent.serial), read);
+  assert.deepEqual(w.mailbox.list().instances, [read]);
+  assert.equal(unread.data.read, undefined); // Old read views stay immutable.
 });
 
 test('mail: custom mailbox adapter persists independently after the default manifest', () => {
@@ -270,6 +270,8 @@ test('mail: custom mailbox adapter persists independently after the default mani
   new BankingSystem({ events: w.events }).transfer(w.items, mailbox, { instances: [sent.serial] });
   // saveWorld called createDefaultManifest. Append a game-owned ledger adapter;
   // there is no default mail entry and no mail-owned snapshot or service.
+  // Owner-authorized data edit preserves identity before independent persistence.
+  const read = mailbox.updateInstanceData(sent.serial, { ...sent.data, read: true });
   const manifest = w.authored;
   manifest.entries.push({ key: 'mailbox', snapshot: () => mailbox.snapshot(),
     restore: (state, context) => InventoryLedger.restore(state, {
@@ -283,9 +285,10 @@ test('mail: custom mailbox adapter persists independently after the default mani
   const restored = coordinator.restore(saved, w.services);
   assert.notEqual(restored.mailbox, mailbox); assert.notEqual(restored.items, w.items);
   assert.deepEqual(restored.mailbox.snapshot(), mailbox.snapshot());
-  assert.deepEqual(restored.mailbox.getInstance(sent.serial), sent);
+  assert.deepEqual(restored.mailbox.getInstance(sent.serial), read);
+  assert.equal(restored.mailbox.getInstance(sent.serial).data.read, true);
   assert.equal(restored.items.getInstance(sent.serial), undefined);
   assert.deepEqual(restored.mailbox.snapshot().identity, { prefix: 'mailbox', nextSerial: 1 });
   assert.equal(restored.mailbox.create('letter', { from: 'receiver', body: 'Reply' }).serial, 'mailbox:1');
-  assert.deepEqual(mailbox.getInstance(sent.serial), sent); // Old graph untouched.
+  assert.deepEqual(mailbox.getInstance(sent.serial), read); // Old graph untouched.
 });
