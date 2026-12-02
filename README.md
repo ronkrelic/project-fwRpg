@@ -110,3 +110,51 @@ and inscriptions deserve mint-time validation and isolation. The synchronous
 must not mutate linked authorities; a throwing listener does not undo the update.
 This is a purely additive single-ledger verb: the transaction/draft command set
 is unchanged. Any future two-ledger atomic edit needs a separate owner ruling.
+
+## Durability and repair ride instance data
+
+Durability composes through items + equipment + savegame, not a twenty-fifth
+system. See [tests/durability.test.js](tests/durability.test.js). The ledger is
+the sole wear authority: a game mints a unique sword with authored JSON data
+such as {durability: 3, maximum: 3, inscription: {text: 'Keep me'}}. Wear reads
+its current data, decrements durability and calls
+`items.updateInstanceData(serial, { ...item.data, durability: next })`.
+Every tick is a FULL data replacement/copy/freeze, not an incremental framework
+wear verb. Games preserve other fields explicitly and validate their own wear
+shape, bounds, maximum and action policy; JSON validation does not impose those
+domain rules. Immutable old read views stay old; read again for current wear.
+
+Broken means durability <= 0 on the ITEM, not a condition on the character.
+The example gate resolves `equipment.get('hand')` to a serial, then reads
+`items.getInstance(serial).data` before allowing a swing. Missing gear or spent
+wear refuses without writes. Like fishing's equipped-rod convention, this is
+game policy, not an automatic combat hook. Broken gear stays equipped, retains
+its modifiers and capacity exemption, and can still be used by an ungated
+caller. Games must route the relevant actions through their chosen policy.
+No duplicate broken flag or character condition is maintained.
+
+Repair reads the original instance and replaces its data with durability reset
+to the authored maximum. Key, serial, inscription and equipped assignment
+survive; no destroy/re-mint is involved. Wear and repair both publish synchronous
+frozen `item.updated` records after commit. Listeners may read committed state,
+not mutate linked authorities; listener failure is not rollback. Worn and broken
+instances survive JSON save/restore through the existing items manifest entry
+beside all seventeen default authorities, with no durability adapter or new
+save-format label. Swap the restored graph together as usual.
+
+**Honest paid-repair boundary (owner ruling required for atomicity):** crafting
+only exchanges stacks; a unique sword output rejects, and recipes have no
+existing-serial data-edit verb. An explicit `items.remove('iron', 2)` followed
+by `updateInstanceData` preserves identity and works for an ordinary game flow,
+but these are TWO commits, NOT an atomic repair transaction. A debit observer
+can see paid materials with the sword still broken; a later invalid edit leaves
+the debit committed. A failed debit must stop the game before repair. Prechecking
+or reversing the order does not create rollback. Banking's `transact` path
+covers two-ledger transfers, not a remove-plus-instance-data-update command.
+If atomic material-cost repair is required, that is the exact remaining seam.
+The smallest candidate is an owner-authorized single-ledger staged operation
+that validates a material debit and replacement data for a held serial before
+committing both, then publishes only after commit. It is described, NOT built:
+no production file, crafting recipe vocabulary or transaction command changed.
+The base wear/broken/same-serial repair/persistence pattern holds; stronger
+atomic paid repair does not follow from today's composition.
