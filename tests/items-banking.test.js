@@ -71,7 +71,7 @@ test('remove/import retires exemptions without rewinding identity or resurrectin
   assert.equal(w.a.usedCapacity, 1); assert.equal(w.a.snapshot().identity.nextSerial, 2);
 });
 
-for (const serial of ['', 'foreign', 'foreign:0', 'foreign:-1', 'foreign:01', 'a:b:1', 'foreign:9007199254740992']) {
+for (const serial of ['', 'foreign', 'foreign:0', 'foreign:-1', 'foreign:01', 'a:b:1', 'foreign:1\n', 'foreign:9007199254740992']) {
   test('import rejects malformed serial without mutation: ' + JSON.stringify(serial), () => {
     const w = world(); unchanged(w, () => w.b.importInstance({ key: 'relic', serial, data: {} }));
   });
