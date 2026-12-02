@@ -150,16 +150,18 @@ test('summons round and clock domains never advance each other', () => {
 
 test('summons elapsed clock reads are pure and lazy until explicit settle', () => {
   const w = summonWorld(); w.add('wolf', { duration: { ms: 1 } }); const a = w.system.call('hero', 'wolf');
-  const h = w.system.handle(a.id); const before = [h.stats.snapshot(), h.pools.snapshot(), h.conditions.snapshot()];
-  const seen = notices(w); w.clock.advance(1);
+  const h = w.system.handle(a.id); const seen = notices(w); w.clock.advance(1);
+  // Sample all peers at the same epoch: elapsed snapshot fields are derived
+  // from the clock, so changing time is not evidence of a write by a read.
+  const before = [h.stats.snapshot(), h.pools.snapshot(), h.conditions.snapshot()];
   for (let i = 0; i < 3; i++) {
     assert.equal(w.system.detail(a.id), null); assert.equal(w.system.handle(a.id), null);
     assert.deepEqual(w.system.roster('hero'), []); assert.equal(w.system.count('hero'), 0);
   }
   assert.deepEqual(seen, []);
-  // Conditions snapshot elapsed is legitimately clock-relative; stats and pools
-  // must remain byte-for-byte unchanged by roster reads, even when hidden.
+  // At this fixed epoch every peer must remain unchanged, even when hidden.
   assert.deepEqual(h.stats.snapshot(), before[0]); assert.deepEqual(h.pools.snapshot(), before[1]);
+  assert.deepEqual(h.conditions.snapshot(), before[2]);
   const expired = w.system.settle(); assert.equal(expired.length, 1); assert.equal(seen.length, 1);
   assert.equal(expired[0].reason, 'expired');
 });
