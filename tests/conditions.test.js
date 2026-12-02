@@ -163,12 +163,16 @@ test('conditions round-first ordering preserves per-dose clamping and expiry max
 
 test('conditions observers see complete batch ledger and cannot reenter or save a mutation', () => {
   const w = world(); w.add('short', { duration: { rounds: 1 }, effects: { poolPerTick: [{ pool: 'hp', amount: -1 }] } });
-  w.c.apply('short'); let seen = 0;
+  w.c.apply('short'); const seen = []; const errors = [];
   w.events.subscribe('pool.changed', () => {
-    seen++; assert.equal(w.c.has('short'), false);
-    assert.throws(() => w.c.apply('short'), /progress/); assert.throws(() => w.c.snapshot(), /progress/);
+    seen.push(w.c.has('short'));
+    // EventBus catches listener exceptions, so assert OUTSIDE the listener.
+    for (const operation of [() => w.c.apply('short'), () => w.c.snapshot()]) {
+      try { operation(); } catch (error) { errors.push(error.message); }
+    }
   });
-  w.c.advanceRounds(1); assert.equal(seen, 1);
+  w.c.advanceRounds(1); assert.deepEqual(seen, [false]);
+  assert.equal(errors.length, 2); assert.ok(errors.every(message => message.includes('progress')));
 });
 
 test('conditions snapshot roundtrip rebases pending whole and partial intervals without offline time or reinstall', () => {
@@ -233,4 +237,15 @@ test('conditions bad settlement preflight and backward clock leave live state un
   let now = 100; const c = new ConditionSystem({ ...w.services, clock: { now: () => now } });
   w.add('indefinite'); c.apply('indefinite'); now = 99;
   assert.throws(() => c.settle(), /backward/); now = 100; assert.equal(c.has('indefinite'), true);
+});
+
+/** Frozen views are safe to hand directly to game policy without sharing ledger objects. */
+test('conditions detached frozen reads and reserved recipe collisions cannot mutate the ledger', () => {
+  const w = world(); w.add('buff', { duration: { rounds: 2 }, effects: { statModifiers: [{ stat: 'power', value: 1 }] } });
+  w.c.apply('buff'); const before = capture(w); const active = w.c.active();
+  assert.ok(Object.isFrozen(active)); assert.ok(Object.isFrozen(active[0])); assert.ok(Object.isFrozen(active[0].remaining));
+  assert.throws(() => active.push({})); assert.throws(() => { active[0].remaining.rounds = 100; });
+  assert.deepEqual(capture(w), before); w.c.remove('buff');
+  w.stats.applyModifier({ id: 'condition:buff', source: 'foreign', effects: [{ key: 'power', type: 'flat', value: 9 }] });
+  const collision = capture(w); assert.throws(() => w.c.apply('buff'), /Duplicate/); assert.deepEqual(capture(w), collision);
 });
