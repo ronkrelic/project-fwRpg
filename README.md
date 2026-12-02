@@ -15,7 +15,33 @@ Designed and Made by Relic & Ember Studios
 
 ## Status
 
-Twenty-fifth gameplay system: groups (exclusive membership, explicit lifecycle, authored roles; leader is a role) joins achievements (authored catalog, per-character earned registry, permanent by design) joins banking (cross-ledger transfers; vaults are ordinary ledgers) joins summons (independent temporary packages; deliberately unsaved) joins consumption (stateless; cooking rides crafting recipe data) joins calendar (stateless) joins conditions joins character identity joins gathering/harvesting joins learned abilities joins factions/reputation joins crafting joins talents/choice joins the save coordinator joins encounters/turn structure joins trading/vendors with authored prices and persistent finite stock joins dialogue with live conditions, ordered effects and persistent story flags joins quests with explicit progression and deferred reward claims, combat resolution, d20-style, resource pools, damage/healing and ability costs, abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+Twenty-sixth gameplay system: targeting (game-asserted directed sight, LOS-enforced acquisition, volatile by design; unsaved like summons) joins groups (exclusive membership, explicit lifecycle, authored roles; leader is a role) joins achievements (authored catalog, per-character earned registry, permanent by design) joins banking (cross-ledger transfers; vaults are ordinary ledgers) joins summons (independent temporary packages; deliberately unsaved) joins consumption (stateless; cooking rides crafting recipe data) joins calendar (stateless) joins conditions joins character identity joins gathering/harvesting joins learned abilities joins factions/reputation joins crafting joins talents/choice joins the save coordinator joins encounters/turn structure joins trading/vendors with authored prices and persistent finite stock joins dialogue with live conditions, ordered effects and persistent story flags joins quests with explicit progression and deferred reward claims, combat resolution, d20-style, resource pools, damage/healing and ability costs, abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+
+Targeting records intent and asserted facts, never measurements: the game owns
+hostility, raycasts, geometry, range and stealth. Declare directed sight with
+`declareSight(observer, target)` before `acquire(attacker, target)`; unseen and
+self-target acquisition refuse before mutation. Acquiring replaces the previous
+target (re-acquiring the same key is allowed, with sight still required).
+`clear(attacker)` explicitly removes intent; clearing absent intent refuses.
+`revokeSight(observer, target)` removes only that fact: a standing target with
+revoked sight is legal and the game must explicitly clear or re-validate it.
+Duplicate sight declarations and revoking absent sight refuse. Read with
+`currentTarget(combatant)`, `targetedBy(target)`, `canSee(observer, target)` and
+`sightLines()`; all reads are pure, with frozen detached collections.
+Events `target.acquired` (including `previousTarget`), `target.cleared`,
+`sight.declared` and `sight.revoked` are synchronous frozen post-commit receipts;
+observer errors do not undo commits, reentrant verbs refuse, and observers must
+not mutate linked authorities. No implicit clear event accompanies switching or
+sight revocation. The game re-validates sight/hostility/range, then passes the
+current target key to `combat.resolve(attackKey, attacker, target)`; combat is
+unchanged and does not read targeting automatically.
+
+Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
+restore or manifest entry. On load, discard the old targeting authority and
+construct a fresh empty `TargetingSystem({ events })` alongside the restored
+graph; re-derive hostility and sight. Restore does not clear an unrelated old
+instance for the game. All eighteen saved authorities remain unchanged.
+`tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
 Groups is the eighteenth saved authority, after achievements and immediately before encounters in both save orders. Subgroups are deferred to a game that wants them.
 
