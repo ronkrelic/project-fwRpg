@@ -44,6 +44,7 @@ import { InventoryLedger } from './items.js';
 import { StatBlock } from './stats.js';
 import { EquipmentLoadout } from './equipment.js';
 import { LevelState } from './leveling.js';
+import { LearnedSystem } from './learned.js';
 import { TalentSystem } from './talents.js';
 import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
@@ -54,7 +55,7 @@ import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
 
 /**
- * Authored default ordering data, separate from execution. Twelve saved entries.
+ * Authored default ordering data, separate from execution. Thirteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -64,6 +65,7 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'items', type: 'InventoryLedger' },
     { key: 'stats', type: 'StatBlock' },
     { key: 'talents', type: 'TalentSystem' },
+    { key: 'learned', type: 'LearnedSystem' },
     { key: 'equipment', type: 'EquipmentLoadout' },
     { key: 'leveling', type: 'LevelState' },
     { key: 'pools', type: 'PoolSystem' },
@@ -79,6 +81,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'pools', // Capture pending regen elapsed after expiry; snapshot does NOT tick regen.
     'stats', // Capture resulting bases and modifiers, never pre-expiry recipes.
     'talents', // Ownership/points accompany captured recipes; snapshot never syncs leveling.
+    'learned', // Fifth: capture talent provenance with its ledger, between complete choices.
     'items', // Independent ledger, including equipment capacity exemptions.
     'equipment', // References serials/recipes now captured by their authorities.
     'leveling', // XP metadata accompanies the already-grown saved stat bases.
@@ -94,6 +97,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'equipment', // Reconcile only against restored ledger and stats, not live ones.
     'leveling', // Restore metadata after grown stats; never grant growth again.
     'talents', // Needs restored stats AND leveling; reconcile recipes before pools read maxima.
+    'learned', // Sixth: registry alone validates history; after talents only to bind the fresh graph.
     'pools', // Resolve maxima against restored stats including equipment recipes.
     'abilities', // Match saved effects to restored stats; costs bind restored pools.
     'quests', // Bind optional reward authorities only after items and leveling.
@@ -106,7 +110,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -133,7 +137,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the twelve keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the thirteen keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -157,14 +161,21 @@ export function createDefaultManifest(systems) {
         const options = typeof supplied === 'function' ? supplied(r) : supplied;
         if (!options || typeof options !== 'object') throw new TypeError('Restore services required: ' + key);
         const linked = {};
-        if (['equipment', 'leveling', 'dialogue', 'talents'].includes(key)) linked.stats = r.stats;
+        if (['equipment', 'leveling', 'dialogue', 'talents', 'learned'].includes(key)) linked.stats = r.stats;
         if (['equipment', 'quests', 'trading', 'dialogue'].includes(key)) linked.ledger = r.items;
-        if (['quests', 'dialogue', 'talents'].includes(key)) linked.leveling = r.leveling;
+        if (['quests', 'dialogue', 'talents', 'learned'].includes(key)) linked.leveling = r.leveling;
         if (key === 'dialogue') linked.quests = r.quests;
         if (key === 'abilities') linked.pools = r.pools;
         // Maps are game-authored because identities and actor counts are game data.
         // Callers MUST build them from r, not from old running instances.
-        return types[type].restore(state, { ...options, ...linked, events });
+        if (key === 'learned') linked.talents = r.talents;
+        const result = types[type].restore(state, { ...options, ...linked, events });
+        // Talent restore reconciles recipes, NOT grants. Learned restore does not
+        // recheck prerequisites, so there is no historical dependency on talents.
+        // This position is for future live choices: bind only fresh staged peers,
+        // never replay a grant that is already present in this same save.
+        if (key === 'learned') r.talents.bindLearned(result);
+        return result;
       }
     };
   });
