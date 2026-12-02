@@ -11,6 +11,7 @@ import { EventBus } from '../src/core/events.js';
 import { SerialIdGenerator } from '../src/core/identity.js';
 import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
+import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 
 /** Construct independent real services; callers may hand-edit table and definitions. */
@@ -183,4 +184,54 @@ test('constructor validation and generic registration keys remain explicit', () 
   w.registry.register('generic', { key: 'generic', name: 'Generic', prerequisites: {}, effects: [] });
   const r = new TalentSystem({ ...w, keys: ['generic'] });
   assert.ok(r.available().some(value => value.key === 'generic'));
+});
+
+/** Separate identity fixture keeps the original stat-only paths byte-for-byte intact. */
+function identityWorld() {
+  const w = world();
+  for (const key of ['elf', 'human']) registerRace(w.registry, { key, name: key, modifiers: [] });
+  for (const key of ['warrior', 'commoner']) registerClass(w.registry, { key, name: key, modifiers: [] });
+  const identity = new CharacterSystem({ races: w.registry, classes: w.registry, stats: w.stats, events: w.events });
+  const talents = new TalentSystem({ ...w, character: identity }); talents.awardPoints(2, 'trainer');
+  registerTalent(w.registry, { key: 'identity-choice', name: 'Identity choice', prerequisites: {
+    race: 'elf', class: 'warrior', minLevel: 3, statAtLeast: { stat: 'power', value: 5 }
+  }, effects: [{ key: 'guard', type: 'flat', value: 1 }] });
+  return { ...w, identity, talents };
+}
+
+test('talent race and class per-reason failures combine with numeric gates and are checked live', () => {
+  const w = identityWorld(); const row = () => w.talents.available().find(x => x.key === 'identity-choice');
+  assert.deepEqual(row().unmet.map(x => x.type), ['minLevel', 'statAtLeast', 'race', 'class']);
+  assert.deepEqual(row().unmet.slice(-2), [
+    { type: 'race', key: 'elf', reason: 'Requires race elf' },
+    { type: 'class', key: 'warrior', reason: 'Requires class warrior' }
+  ]);
+  unchanged(w, () => w.talents.choose('identity-choice'), /Requires level 3.*Requires power at least 5.*Requires race elf.*Requires class warrior/);
+  w.identity.create({ name: 'Hero', race: 'elf', class: 'warrior' });
+  assert.deepEqual(row().unmet.map(x => x.type), ['minLevel', 'statAtLeast']);
+  w.leveling.grantXp(20); w.stats.setBase('power', 5);
+  assert.equal(row().available, true); assert.deepEqual(w.talents.owned(), []);
+  w.talents.choose('identity-choice'); assert.equal(w.stats.get('guard'), 4);
+  assert.equal(w.talents.pointsAvailable, 1);
+});
+
+test('talent mismatched race and class reject without spending and unwired identity is a configuration error', () => {
+  const w = identityWorld(); w.identity.create({ name: 'Other', race: 'human', class: 'commoner' });
+  w.leveling.grantXp(20); w.stats.setBase('power', 5);
+  unchanged(w, () => w.talents.choose('identity-choice'), /Requires race elf.*Requires class warrior/);
+  for (const kind of ['race', 'class']) {
+    const x = world(); x.talents.awardPoints(1, 'trainer');
+    registerTalent(x.registry, { key: 'identity-only', name: 'Identity only', prerequisites: { [kind]: kind === 'race' ? 'elf' : 'warrior' }, effects: [] });
+    unchanged(x, () => x.talents.choose('identity-only'), /Character service required/);
+    assert.throws(() => x.talents.available(), /Character service required/);
+  }
+  const x = world(); assert.throws(() => new TalentSystem({ ...x, character: {} }), /CharacterSystem/);
+});
+
+test('talent identity vocabulary rejects arrays and malformed keys before registry insertion', () => {
+  const w = world();
+  for (const kind of ['race', 'class']) for (const value of ['', [], ['elf'], null, 5, {}]) {
+    assert.throws(() => registerTalent(w.registry, { key: 'invalid-identity', name: 'Invalid', prerequisites: { [kind]: value }, effects: [] }));
+    assert.equal(w.registry.has('invalid-identity'), false);
+  }
 });
