@@ -16,6 +16,7 @@ import { InventoryLedger, registerItem } from '../src/systems/items.js';
 import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
+import { LearnedSystem } from '../src/systems/learned.js';
 import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
@@ -34,7 +35,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all twelve stateful systems and a second actor with the SAME authored data. */
+/** Build all thirteen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -52,6 +53,9 @@ function world(populate = true) {
     effects: [{ key: 'power', type: 'flat', value: 4 }] });
   registerAbility(registry, { key: 'rally', name: 'Rally', cooldown: 50,
     applications: [{ effect: 'boon', to: 'self' }], costs: [{ pool: 'hp', amount: 3 }] });
+  // A separately learned ability and a talent grant share one knowledge authority.
+  for (const key of ['insight', 'focus']) registerAbility(registry, { key, name: key, cooldown: 0,
+    applications: [{ effect: 'boon', to: 'self' }] });
   registerQuest(registry, { key: 'journey', name: 'Journey', stages: [
     { key: 'gather', name: 'Gather', objectives: [{ key: 'herbs', description: 'Herbs', count: 2 }] },
     { key: 'return', name: 'Return', objectives: [{ key: 'home', description: 'Home', count: 3 }] }
@@ -70,8 +74,11 @@ function world(populate = true) {
   const leveling = new LevelState({ registry, stats, events, curve: 'growth' });
   // A stat irrelevant to the existing combat expectations isolates this additive fixture.
   registerTalent(registry, { key: 'steadfast', name: 'Steadfast', prerequisites: {},
-    effects: [{ key: 'initiative', type: 'flat', value: 2 }] });
+    effects: [{ key: 'initiative', type: 'flat', value: 2 }], grants: ['rally'] });
+  registerTalent(registry, { key: 'focus-study', name: 'Focus study', prerequisites: {}, effects: [], grants: ['focus'] });
   const talents = new TalentSystem({ registry, stats, leveling, events });
+  const learned = new LearnedSystem({ registry, stats, leveling, talents, events });
+  talents.bindLearned(learned);
   const targets = r => new Map([['hero', r.stats], ['foe', r.enemy]]);
   const pools = new PoolSystem({ registry, targets: targets({ stats, enemy }), clock, events });
   pools.open('hero', 'hp'); pools.open('foe', 'hp');
@@ -84,14 +91,14 @@ function world(populate = true) {
   // Reputation is an independent character authority, not a derived story flag.
   registerFaction(registry, { key: 'guild', name: 'Guild' });
   const factions = new FactionSystem({ registry, events });
-  const systems = { factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
+    learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
     pools: r => ({ registry, targets: targets(r), clock }),
     abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
@@ -104,6 +111,7 @@ function world(populate = true) {
     items.add('potion', 2); items.setCurrency('gold', 100);
     equipment.equip('hand', items.create('sword', { engraving: 'Remember' }).serial);
     leveling.grantXp(12);
+    learned.learn('insight', 'trainer');
     talents.syncFromLeveling(); talents.awardPoints(2, 'story'); talents.choose('steadfast');
     // Current is not automatically raised by stat growth: explicitly heal at this seam.
     pools.heal('hero', 'hp', 5, 'camp'); abilities.activate('rally');
@@ -120,7 +128,7 @@ function world(populate = true) {
 
 test('rich save restores fresh linked authorities and continues the exact fight', () => {
   const a = world(); const b = world(false); const seen = [];
-  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed']) {
+  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed', 'ability.learned']) {
     b.events.subscribe(topic, payload => seen.push([topic, payload]));
   }
   const savedEvents = [];
@@ -138,6 +146,9 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(r.leveling.snapshot(), { curve: 'growth', level: 2, xp: 12 });
   // Exact saved recipes must be retained, not stacked a second time.
   assert.deepEqual(save.talents.owned, ['steadfast']);
+  assert.deepEqual(save.learned, { known: [{ key: 'insight', reason: 'trainer' }, { key: 'rally', reason: 'talent:steadfast' }] });
+  assert.deepEqual(r.learned.snapshot(), a.learned.snapshot());
+  assert.deepEqual(r.learned.known(), ['insight', 'rally']);
   // Only numbers persist; the restored rank comes from injected authored tables.
   assert.deepEqual(save.factions, { standings: [{ key: 'guild', value: 65 }] });
   assert.deepEqual(r.factions.snapshot(), a.factions.snapshot());
@@ -166,8 +177,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all twelve fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 12);
+test('default data excludes transient services and documents all thirteen fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 13);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -277,4 +288,15 @@ test('in-place success returns the original instance; manifests and empty saves 
   const special = new SaveGame({ events, manifest: manifest([pair('__proto__')]) });
   const s = special.save(); assert.equal(Object.hasOwn(s, '__proto__'), true);
   assert.deepEqual(special.restore(s).__proto__, { n: 1 }); assert.equal(Object.getPrototypeOf(s), Object.prototype);
+});
+
+/** Restored live graph must grant through its new learned peer, never the old world. */
+test('full save binds future talent grants to restored knowledge without replaying old grants', () => {
+  const a = world(); const b = world(false);
+  const restored = b.coordinator.restore(a.coordinator.save(), b.services);
+  restored.talents.choose('focus-study');
+  assert.equal(restored.learned.knows('focus'), true);
+  assert.equal(restored.learned.list().at(-1).reason, 'talent:focus-study');
+  assert.equal(a.learned.knows('focus'), false); assert.deepEqual(b.learned.known(), []);
+  assert.deepEqual(restored.learned.known(), ['insight', 'rally', 'focus']);
 });
