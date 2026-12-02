@@ -129,8 +129,6 @@ function world(populate = true) {
   };
   if (populate) {
     // Consume the same yield later to preserve the established fight/stock assertions.
-    conditions.apply('ache'); conditions.apply('ache'); conditions.advanceRounds(1);
-    conditions.apply('glow'); conditions.apply('oath');
     gathering.harvest('spring'); items.remove('potion', 1);
     factions.changeRep('guild', 65, 'story service');
     items.add('potion', 2); items.setCurrency('gold', 100);
@@ -330,13 +328,13 @@ test('full save binds future talent grants to restored knowledge without replayi
 });
 
 // A different epoch proves that no absolute clock or off-line interval is saved.
-test('full fifteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
+test('full sixteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
   const a = world(); const b = world(false); const save = a.coordinator.save();
   b.clock.advance(90000);
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -354,7 +352,7 @@ test('full fifteen-entry save rebases gathering alongside abilities and binds on
 });
 
 /** Identity must lead staging and must never reinstall recipes already restored by stats. */
-test('full fifteen-entry save restores character first and binds live identity gates to fresh peers', () => {
+test('full sixteen-entry save restores character first and binds live identity gates to fresh peers', () => {
   const a = world(); const b = world(false);
   // Add gates to the receiving definitions only: historical restore must not teach.
   registerLearningGate(b.registry, { key: 'focus', prerequisites: { race: 'elf', class: 'warrior' } });
@@ -393,6 +391,9 @@ test('full fifteen-entry save restores character first and binds live identity g
 /** Remaining milliseconds rebase while inert condition restore never duplicates stats. */
 test('full save carries stacked rounds, rebased clock and indefinite conditions without replay', () => {
   const a = world(); const b = world(false); b.clock.advance(8000);
+  // Isolate the new conditions from the pre-existing identity/fight expectations.
+  a.conditions.apply('ache'); a.conditions.apply('ache'); a.conditions.advanceRounds(1);
+  a.conditions.apply('glow'); a.conditions.apply('oath'); a.clock.advance(5);
   const save = a.coordinator.save(); const seen = [];
   b.events.subscribe('condition.applied', p => seen.push(p));
   b.events.subscribe('stat.changed', p => seen.push(p));
