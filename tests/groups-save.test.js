@@ -27,6 +27,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
+import { HotbarSystem } from '../src/systems/hotbar.js';
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -117,13 +118,16 @@ function world(populate = true) {
   const achievements = new AchievementSystem({ registry, events, keys: achievementKeys });
   // Group configuration and membership belong only to this new authority.
   const groups = new GroupSystem({ events });
-  const systems = { groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
+  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const systems = { hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
@@ -166,9 +170,9 @@ function world(populate = true) {
 /** Prove every authority, not a fake eighteen-key manifest of inert stubs. */
 test('groups whole eighteen-authority save restores two groups and all linked peers intact', () => {
   const a = world(); const b = world(false); const saved = a.coordinator.save();
-  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-3), ['achievements', 'groups', 'encounters']);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-3), ['achievements', 'groups', 'encounters']);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-4), ['achievements', 'groups', 'hotbar', 'encounters']);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-4), ['achievements', 'groups', 'hotbar', 'encounters']);
   const seen = [];
   for (const topic of ['created', 'joined', 'roleAssigned', 'left', 'dissolved']) b.events.subscribe('group.' + topic, p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
