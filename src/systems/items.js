@@ -212,6 +212,35 @@ export class InventoryLedger {
     return instance;
   }
 
+  /**
+   * Owner-authorized amendment: replace the payload of an instance held here.
+   * The ledger is the identity AND data authority for what it holds. Read-state
+   * and inscriptions are game-authored data in its care, so edits owe the same
+   * JSON validation and isolation as a mint. Replace wholesale, never merge:
+   * implicit patch rules would hide policy; games wanting a merge spread data.
+   * @param {string} serial Exact identity already present in THIS ledger.
+   * @param {object} data Complete replacement JSON object, not a partial patch.
+   * @returns {object} Deeply frozen {key, serial, data} with unchanged identity.
+   * @throws {Error|TypeError} Unknown serial or invalid payload; no mutation/event.
+   */
+  updateInstanceData(serial, data) {
+    assertKey(serial);
+    const previous = this.#instances.get(serial);
+    if (!previous) throw new Error('Unknown instance: ' + serial);
+    const stored = copyData(data);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new TypeError('Instance data must be an object');
+    // Never spread caller fields into identity. A data.serial is merely data.
+    const instance = freezeData({ key: previous.key, serial: previous.serial, data: stored });
+    this.#instances.set(serial, instance);
+    // Commit before synchronous notification, just like create/removeInstance.
+    // Observers must not mutate linked authorities; a throwing observer cannot
+    // undo this committed update. EventBus isolates listener exceptions.
+    this.#emit('item.updated', instance);
+    // Single-ledger operation only: transact's draft command set is unchanged.
+    // Any future two-ledger atomic edit needs a separate owner-ruled addition.
+    return instance;
+  }
+
   /** Remove a stackable count; insufficient stock throws without changing anything.
    * @param {string} key Stackable key. @param {number} count Positive safe integer.
    * @returns {number} Remaining total. @throws {Error} Unknown/wrong type, invalid count or insufficient stock. */
