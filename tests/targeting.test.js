@@ -163,6 +163,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { MountSystem } from '../src/systems/mounts.js';
 import { SettlementSystem } from '../src/systems/settlements.js';
 import { MindSystem } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
@@ -265,14 +266,15 @@ function savedWorld(populate = true) {
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
   const settlements = new SettlementSystem({ entities, events });
-  const systems = { settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const mounts = new MountSystem({ entities, events });
+  const systems = { mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
+    mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -321,7 +323,7 @@ test('targeting volatility survives real save restore while all eighteen authori
   oldTargeting.declareSight('hero', 'foe'); oldTargeting.acquire('hero', 'foe');
   oldTargeting.declareSight('foe', 'hero'); oldTargeting.acquire('foe', 'hero');
   const saved = a.coordinator.save();
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   assert.equal(DEFAULT_MANIFEST.entries.some(entry => /target|sight/.test(entry.key)), false);
   assert.equal(Object.hasOwn(saved, 'targeting'), false); assert.equal(Object.hasOwn(saved, 'sight'), false);
   const restored = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
