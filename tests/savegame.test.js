@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { SlayerSystem } from '../src/systems/slayer.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
 import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
 import { Vendor, registerVendor } from '../src/systems/trading.js';
@@ -41,7 +42,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all eighteen stateful systems and a second actor with the SAME authored data. */
+/** Build all twenty stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -122,13 +123,15 @@ function world(populate = true) {
   const groups = new GroupSystem({ events });
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
   const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
-  const systems = { hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const slayer = new SlayerSystem({ events });
+  const systems = { slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -143,6 +146,11 @@ function world(populate = true) {
       combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
   };
   if (populate) {
+    // Claim once, then retain a completed-unclaimed task through whole-graph restore.
+    slayer.assign({ kind: 'rat', required: 1, reward: { gold: 2 } });
+    slayer.recordKill('rat'); slayer.claim();
+    slayer.assign({ kind: 'bat', required: 1, reward: ['token'] });
+    slayer.recordKill('bat');
     achievements.earn('hero', 'survivor'); achievements.earn('foe', 'secret-victory');
     // Consume the same yield later to preserve the established fight/stock assertions.
     gathering.harvest('spring'); items.remove('potion', 1);
@@ -225,7 +233,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
 });
 
 test('default data excludes transient services and documents all eighteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -355,7 +363,7 @@ test('full eighteen-entry save rebases gathering alongside abilities and binds o
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -457,7 +465,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   b.events.subscribe('achievement.earned', p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
