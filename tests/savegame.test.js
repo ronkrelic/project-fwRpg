@@ -354,6 +354,9 @@ test('full fifteen-entry save restores character first and binds live identity g
   const save = a.coordinator.save(); const order = [];
   const services = { ...b.services };
   for (const key of b.authored.restoreOrder) {
+    // The extra actor uses the coordinator's plain-service adapter, not the
+    // built-in factories' function-valued service resolver. Preserve that contract.
+    if (key === 'enemy') continue;
     const old = services[key];
     services[key] = restored => {
       order.push(key);
