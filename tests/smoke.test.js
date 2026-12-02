@@ -7,14 +7,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as events from '../src/core/events.js';
- * Import and boundary smoke checks for the core and gameplay systems.
- * Keep the explicit import list in sync when adding a new public module.
- * Source scanning is intentionally simple; behavioral tests live beside this file.
- * @module tests/smoke
- */
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import * as events from '../src/core/events.js';
 import * as clock from '../src/core/clock.js';
 import * as random from '../src/core/random.js';
 import * as identity from '../src/core/identity.js';
