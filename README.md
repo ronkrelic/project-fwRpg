@@ -9,7 +9,7 @@ Designed and Made by Relic & Ember Studios
 
 - Complete all systems before building any rendering layer.
 - The core makes no rendering, camera, or DOM assumptions.
-- Keep one authoritative source per kind of state, following a single item ledger pattern. Item definitions identify stackable types; serial IDs identify unique instances. The ledger itself belongs to a later phase.
+- Keep one authoritative source per kind of state, following a single item ledger pattern. Item definitions identify stackable types; serial IDs identify unique instances. The ledger is implemented in `src/systems/items.js`.
 - Prove every system with automated tests.
 - Inject time and randomness into consuming systems; never read ambient time or randomness there.
 
@@ -46,8 +46,8 @@ Each authority guards its ordinary mutation entry points with
 through the final publication. Tokens are authority-private, transient, and
 only for the immediate synchronous call, never saved or replayed.
 
-InventoryLedger's fifth additive amendment follows importInstance, transact,
-and updateInstanceData. Its planner accepts ordered commands `add`, `remove`,
+InventoryLedger participates alongside its direct importInstance, transact,
+and updateInstanceData APIs. Its planner accepts ordered commands `add`, `remove`,
 `removeInstance`, `importInstance`, `changeCurrency` and
 `{type:'updateInstanceData', serial, data}`. It reuses disposable ledger drafts,
 normal validation, and copy/freeze replacement semantics. No arbitrary mutation
@@ -58,13 +58,70 @@ original command vocabulary and delegates ordering to the coordinator.
 Banking transfer now enrolls source and destination ledger plans directly plus
 a stateless final receipt notification. The bank's own proposal rules, receipt,
 ledger event order and `bank.transferred` event stay the same. Banking's existing
-tests remain untouched. Coordinator and cross-authority proofs, including one
+tests cover its transfer contracts. Coordinator and cross-authority proofs, including one
 clearly labeled minimal non-production counter authority, live in
 [tests/transactions.test.js](tests/transactions.test.js).
 
 ## Status
 
-Twenty-seventh gameplay system: hotbar (abilities and items on the belt, free rebinding, volatile selection, referential integrity) joins targeting (game-asserted directed sight, LOS-enforced acquisition, volatile by design; unsaved like summons) joins groups (exclusive membership, explicit lifecycle, authored roles; leader is a role) joins achievements (authored catalog, per-character earned registry, permanent by design) joins banking (cross-ledger transfers; vaults are ordinary ledgers) joins summons (independent temporary packages; deliberately unsaved) joins consumption (stateless; cooking rides crafting recipe data) joins calendar (stateless) joins conditions joins character identity joins gathering/harvesting joins learned abilities joins factions/reputation joins crafting joins talents/choice joins the save coordinator joins encounters/turn structure joins trading/vendors with authored prices and persistent finite stock joins dialogue with live conditions, ordered effects and persistent story flags joins quests with explicit progression and deferred reward claims, combat resolution, d20-style, resource pools, damage/healing and ability costs, abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+The 27 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The patterns below compose those systems; they are not additional gameplay systems.
+The transaction coordinator is core machinery, not a gameplay system.
+Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
+
+### DONE
+
+- **items** — Item definitions, stack counts, unique serials, currencies and capacity in one inventory ledger.
+- **stats** — Authoritative base values and modifier recipes, with computed values derived on read.
+- **equipment** — Slot assignments linking ledger instances to stat effects; worn gear is capacity-free.
+- **leveling** — XP, authored level thresholds and ordered growth of stat bases.
+- **abilities** — Authored abilities and effects, timed lifetimes, cooldowns and preflighted pool costs.
+- **pools** — Current resources, explicit damage/healing, regeneration and payment against stat-derived maxima.
+- **combat** — Stateless d20 attack and saving-throw resolution over injected stats, pools and randomness.
+- **quests** — Explicit objective progression, stage transitions and deferred ordered reward claims.
+- **dialogue** — Per-character conversations with live conditions, ordered effects and persistent story flags.
+- **trading** — Authored vendor prices, buying/selling and persistent finite stock.
+- **encounters** — Initiative, turn order and encounter lifecycle without duplicating combat or health.
+- **savegame** — Ordered snapshot composition and fresh-authority restore through an editable manifest.
+- **talents** — Authored choices, points and prerequisites, with effects owned by stats.
+- **crafting** — Stateless stack exchanges through authored recipes and live prerequisite gates.
+- **factions** — Explicit reputation changes and standings, with ranks derived from authored thresholds.
+- **learned** — Permanent per-character ability knowledge with authored learning gates.
+- **gathering** — Authored stack yields, live prerequisites and explicit remaining-cooldown state.
+- **character** — Permanent name, race and class identity with flat stat packages.
+- **conditions** — Per-character affliction/blessing lifetimes and stacks, with explicit settlement and round advancement.
+- **calendar** — Stateless authored day, season and phase interpretation of the injected clock.
+- **consumption** — Stateless item consumption applying authored pool and condition packages.
+- **banking** — Atomic cross-ledger transfers; vaults and guild banks are ordinary game-owned ledgers.
+- **achievements** — Authored catalogs and permanent per-character earned trophy cases, not progress counters.
+- **groups** — Exclusive party/raid membership, explicit lifecycle and authored roles; leader is a role.
+- **targeting** — Volatile target intent and game-asserted directed sight, required for acquisition; deliberately unsaved.
+- **hotbar** — Ability/item pointers with free rebinding and referential integrity; bindings persist, selection does not.
+- **summons** — Independent temporary runtime packages using existing authorities; deliberately unsaved.
+- **Fishing pattern** — Gathering data with rod gates, deterministic catches and atomic bait/catch/cooldown composition.
+- **Mail pattern** — Unique letter data and atomic banking packages between ordinary mailbox ledgers.
+- **Durability pattern** — Game-authored instance wear, action gates and free or atomic material-cost repair without replacing serials.
+- **Cooking-as-crafting-data pattern** — Ordinary recipes produce edible stacks consumed through authored packages.
+- **Core transaction coordinator** — Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state.
+
+### TODO
+
+These capabilities are not built yet; these descriptions mark seams, not promised APIs.
+
+- **Spawning** — Authored creation and lifecycle rules for world entities, with explicit game-owned placement and respawn policy.
+- **AI/NPC behavior** — Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed.
+- **Settlements** — Authored settlement state and lifecycle without duplicating inventory, groups or faction standings.
+- **Slayer tasks** — Authored assigned-target objectives and reward rules composed with explicit quest progression.
+- **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
+- **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
+- **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
+- **World interaction dispatcher** — Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks.
+
+The detailed pattern sections below retain their deferred work: fishing rarity,
+depletion/respawn, skill/XP, calendar-driven weather/time gates and the minigame;
+mail delay policy and presentation; and crafting unique outputs or existing-serial
+edits. Durable storage adapters, save-coordinator versioning and the rendering
+era remain deferred. Subgroups remain game-owned deferred work.
 
 Targeting records intent and asserted facts, never measurements: the game owns
 hostility, raycasts, geometry, range and stealth. Declare directed sight with
@@ -89,10 +146,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. All eighteen saved authorities remain unchanged.
+instance for the game. Targeting adds no saved authority; the default manifest has nineteen entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority, after achievements and immediately before encounters in both save orders. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -122,7 +179,7 @@ Licensing remains an owner decision; no LICENSE file has been added.
 
 ## Fishing rides gathering
 
-Fishing is authored gathering data, not a twenty-fourth system, just as cooking
+Fishing is authored gathering data, not a separate gameplay system, just as cooking
 rides crafting. See [tests/fishing.test.js](tests/fishing.test.js): river shallows
 and deep lake are nodes with fixed stackable catch bundles and independent
 cooldowns. An equipped rod supplies a plain equipment stat effect; the node's
@@ -184,7 +241,7 @@ authority, save-format label, or fishing production module is introduced here.
 
 ## Mail rides items and banking
 
-Mail is authored data composed through items + banking, not a twenty-fourth
+Mail is authored data composed through items + banking, not a separate gameplay
 system, just as fishing rides gathering. See [tests/mail.test.js](tests/mail.test.js).
 A sender mints a unique letter with `InventoryLedger.create('letter', data)`
 (the public verb is `create`, not `createInstance`). Its isolated JSON object
@@ -222,13 +279,13 @@ The ledger remains the sole identity/data authority for what it holds; read-stat
 and inscriptions deserve mint-time validation and isolation. The synchronous
 `item.updated` event carries frozen `{key, serial, data}` after commit. Observers
 must not mutate linked authorities; a throwing listener does not undo the update.
-The direct single-ledger verb remains unchanged. The fifth additive amendment
+The direct single-ledger verb remains unchanged. Transaction participation
 also stages this replacement through the core coordinator; legacy two-ledger
 transact commands retain their original vocabulary.
 
 ## Durability and repair ride instance data
 
-Durability composes through items + equipment + savegame, not a twenty-fifth
+Durability composes through items + equipment + savegame, not a separate gameplay
 system. See [tests/durability.test.js](tests/durability.test.js). The ledger is
 the sole wear authority: a game mints a unique sword with authored JSON data
 such as {durability: 3, maximum: 3, inscription: {text: 'Keep me'}}. Wear reads
@@ -246,7 +303,9 @@ wear refuses without writes. Like fishing's equipped-rod convention, this is
 game policy, not an automatic combat hook. Broken gear stays equipped, retains
 its modifiers and capacity exemption, and can still be used by an ungated
 caller. Games must route the relevant actions through their chosen policy.
-No duplicate broken flag or character condition is maintained.
+The original wear example maintains no duplicate broken flag or character
+condition; the paid-repair fixture below also carries an explicit game-authored
+`broken` data field, not a separate framework authority.
 
 Repair reads the original instance and replaces its data with durability reset
 to the authored maximum. Key, serial, inscription and equipped assignment
@@ -254,7 +313,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-beside all seventeen default authorities, with no durability adapter or new
+as one of the nineteen default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
