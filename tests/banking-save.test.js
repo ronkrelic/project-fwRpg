@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { SettlementSystem } from '../src/systems/settlements.js';
 import { MindSystem } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
 import { SlayerSystem } from '../src/systems/slayer.js';
@@ -119,14 +120,15 @@ function world(populate = true) {
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
-  const systems = { minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const settlements = new SettlementSystem({ entities, events });
+  const systems = { settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    minds: { registry, events }, entities: {}, slayer: {},
+    settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry },
@@ -163,7 +165,7 @@ function world(populate = true) {
 }
 
 
-test('banking guild and private vault persist independently beside the player and twenty-two defaults', () => {
+test('banking guild and private vault persist independently beside the player and twenty-three defaults', () => {
   const w = world(false); const bank = new BankingSystem({ events: w.events });
   const vault = (prefix, capacity) => new InventoryLedger({ registry: w.registry, events: w.events,
     ids: new SerialIdGenerator(prefix), capacity });
@@ -193,13 +195,13 @@ test('banking guild and private vault persist independently beside the player an
   for (const order of [manifest.saveOrder, manifest.restoreOrder]) {
     order.splice(order.indexOf('items') + 1, 0, 'privateVault', 'guildVault');
   }
-  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
   assert.equal(DEFAULT_MANIFEST.entries.some(entry => /bank|vault/i.test(entry.key)), false);
   assert.ok(manifest.restoreOrder.indexOf('guildVault') < manifest.restoreOrder.indexOf('equipment'));
   const coordinator = new SaveGame({ events: w.events, manifest });
   const before = { items: w.items.snapshot(), privateVault: privateVault.snapshot(), guildVault: guildVault.snapshot() };
   const saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.equal(Object.keys(saved).length, 25); // Twenty-two defaults + enemy + two independent vaults.
+  assert.equal(Object.keys(saved).length, 26); // Twenty-three defaults + enemy + two independent vaults.
   for (const key of Object.keys(before)) assert.deepEqual(saved[key], before[key]);
   assert.equal(saved.guildVault.instances[0].serial, communal.serial);
   assert.equal(saved.guildVault.instances[0].foreign, true);
