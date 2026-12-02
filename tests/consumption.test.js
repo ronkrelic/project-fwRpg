@@ -194,7 +194,7 @@ test('consumption indefinite elixir persists through JSON save and fresh authori
   clock.advance(100000); conditions.settle(); assert.equal(conditions.has('permanent'), true);
   assert.equal(conditions.remaining('permanent'), null); assert.equal(stats.get('power'), 15); assert.equal(items.count('elixir'), 0);
   assert.equal(typeof w.consumption.snapshot, 'undefined'); assert.equal(typeof ConsumptionSystem.restore, 'undefined');
-  assert.equal(DEFAULT_MANIFEST.entries.length, 22); assert.ok(!DEFAULT_MANIFEST.entries.some(e => e.key === 'consumption'));
+  assert.equal(DEFAULT_MANIFEST.entries.length, 23); assert.ok(!DEFAULT_MANIFEST.entries.some(e => e.key === 'consumption'));
 });
 
 test('consumption event and returned receipt are deeply frozen and describe committed effects', () => {
