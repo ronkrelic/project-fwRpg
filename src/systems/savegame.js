@@ -50,6 +50,7 @@ import { TalentSystem } from './talents.js';
 import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
+import { MindSystem } from './minds.js';
 import { EntityRegistry } from './entities.js';
 import { SlayerSystem } from './slayer.js';
 import { QuestLog } from './quests.js';
@@ -64,7 +65,7 @@ import { GroupSystem } from './groups.js';
 import { HotbarSystem } from './hotbar.js';
 
 /**
- * Authored default ordering data, separate from execution. Twenty saved entries.
+ * Authored default ordering data, separate from execution. Twenty-two saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -91,7 +92,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'conditions', type: 'ConditionSystem' },
     { key: 'achievements', type: 'AchievementSystem' },
     { key: 'groups', type: 'GroupSystem' },
-    { key: 'hotbar', type: 'HotbarSystem' }
+    { key: 'hotbar', type: 'HotbarSystem' },
+    { key: 'minds', type: 'MindSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -119,6 +121,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
     // Pointers follow groups; keep the reserved encounters-last rule.
     'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
+    'minds', // Pure cursors; population is already captured. Keep all prior ordering.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -152,12 +155,13 @@ export const DEFAULT_MANIFEST = freezeData({
     'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
     // Bind pointers only after items/learned and after achievements/groups.
     'hotbar', // Encounters remains the final lifecycle binding.
+    'minds', // Entity identities resolve against fresh entities, never old peers.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
-const types = { EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
+const types = { MindSystem, EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
   SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
@@ -185,7 +189,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the twenty-one keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the twenty-two keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -231,6 +235,14 @@ export function createDefaultManifest(systems) {
         // factory using r.learned, never old knowledge. Supply the same live EventBus
         // as the coordinator so subscriptions hear fresh ledger removals. Forward
         // publication through the staging facade; no restore events escape early.
+        // Minds need future ordinary retire subscriptions, just like hotbar needs
+        // ledger subscriptions. Link the staged population, not the supplied one.
+        if (key === 'minds') {
+          if (typeof options.events?.subscribe !== 'function') throw new TypeError('Minds restore subscription bus required');
+          return MindSystem.restore(state, { ...options, entities: r.entities, events: {
+            publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
+          } });
+        }
         if (key === 'hotbar') {
           linked.ledger = r.items;
           if (typeof options.events?.subscribe !== 'function') throw new TypeError('Hotbar restore subscription bus required');
