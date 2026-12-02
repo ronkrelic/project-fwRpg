@@ -59,9 +59,10 @@ import { CharacterSystem } from './character.js';
 import { ConditionSystem } from './conditions.js';
 import { AchievementSystem } from './achievements.js';
 import { GroupSystem } from './groups.js';
+import { HotbarSystem } from './hotbar.js';
 
 /**
- * Authored default ordering data, separate from execution. Eighteen saved entries.
+ * Authored default ordering data, separate from execution. Nineteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -85,7 +86,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'character', type: 'CharacterSystem' },
     { key: 'conditions', type: 'ConditionSystem' },
     { key: 'achievements', type: 'AchievementSystem' },
-    { key: 'groups', type: 'GroupSystem' }
+    { key: 'groups', type: 'GroupSystem' },
+    { key: 'hotbar', type: 'HotbarSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -109,6 +111,8 @@ export const DEFAULT_MANIFEST = freezeData({
     'achievements', // Seventeenth entry, after conditions in both orders; pure earned sets only.
     // Explicit membership is independent; follow achievements, preserving encounters-last.
     'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
+    // Nineteenth: pointers follow groups; keep the reserved encounters-last rule.
+    'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -137,13 +141,15 @@ export const DEFAULT_MANIFEST = freezeData({
     'achievements', // Independent earned sets; preserve all earlier dependencies and encounters-last.
     // Stage groups after achievements without changing any prior relative dependency.
     'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
+    // Bind pointers only after items/learned and after achievements/groups.
+    'hotbar', // Nineteenth entry; encounters remains the final lifecycle binding.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -170,7 +176,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the eighteen keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the nineteen keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -211,6 +217,18 @@ export function createDefaultManifest(systems) {
         // Maps are game-authored because identities and actor counts are game data.
         // Callers MUST build them from r, not from old running instances.
         if (key === 'learned') linked.talents = r.talents;
+        // Hotbar's item pointers MUST watch the freshly restored ledger. Its learned
+        // Map is character-authored like targets/combatants: supply a services.hotbar
+        // factory using r.learned, never old knowledge. Supply the same live EventBus
+        // as the coordinator so subscriptions hear fresh ledger removals. Forward
+        // publication through the staging facade; no restore events escape early.
+        if (key === 'hotbar') {
+          linked.ledger = r.items;
+          if (typeof options.events?.subscribe !== 'function') throw new TypeError('Hotbar restore subscription bus required');
+          return HotbarSystem.restore(state, { ...options, ...linked, events: {
+            publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
+          } });
+        }
         const result = types[type].restore(state, { ...options, ...linked, events });
         // Talent restore reconciles recipes, NOT grants. Learned restore does not
         // recheck prerequisites, so there is no historical dependency on talents.
