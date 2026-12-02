@@ -1,7 +1,7 @@
 /**
  * Summons contracts use real peer authorities and only deterministic manual time.
  * Each named case must appear in node:test output: importability alone is not proof.
- * The whole-save fixture below mirrors the existing savegame fixture so all seventeen
+ * The whole-save fixture below mirrors the existing savegame fixture so all eighteen
  * built-ins (and its extra enemy) are exercised without modifying another system.
  * @module tests/summons
  */
@@ -28,6 +28,7 @@ import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
+import { GroupSystem } from '../src/systems/groups.js';
 import { AchievementSystem } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -286,7 +287,7 @@ test('summons recursion is ordinary ownership with no cascading dismissal', () =
   assert.equal(w.system.count(parent.id), 1); assert.equal(w.system.detail(child.id).summonerKey, parent.id);
 });
 
-/** Build all seventeen stateful systems and a second actor with the SAME authored data. */
+/** Build all eighteen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -360,13 +361,16 @@ function world(populate = true) {
   const conditions = new ConditionSystem({ registry, stats, pools, self: 'hero', clock, events, tickMs: 10 });
   // The seventeenth default authority is empty in this pattern-specific fixture.
   const achievements = new AchievementSystem({ registry, events });
-  const systems = { achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Groups is the eighteenth default authority; this existing fixture keeps it empty.
+  const groups = new GroupSystem({ events });
+  const systems = { groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    groups: {},
     achievements: { registry },
     conditions: { registry, clock },
     character: { races: registry, classes: registry },
@@ -407,7 +411,7 @@ test('summons no-persistence whole-save round trip preserves summoner conditions
     conditions: w.registry, abilities: w.registry, effects: w.registry, events: w.events, clock: w.clock });
   const old = make(a); old.call('hero', 'wolf'); assert.equal(old.count('hero'), 1);
   const saved = JSON.parse(JSON.stringify(a.coordinator.save()));
-  assert.equal(DEFAULT_MANIFEST.entries.length, 17); assert.equal(Object.hasOwn(saved, 'summons'), false);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 18); assert.equal(Object.hasOwn(saved, 'summons'), false);
   assert.equal(typeof old.snapshot, 'undefined'); assert.equal(typeof SummonSystem.restore, 'undefined');
   const b = world(false); const restored = b.coordinator.restore(saved, b.services);
   // SaveGame constructs peers, never reaches into unsaved external services.
