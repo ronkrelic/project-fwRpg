@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { MindSystem, registerBehavior } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
 import { SlayerSystem } from '../src/systems/slayer.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
@@ -43,7 +44,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all twenty-one stateful systems and a second actor with the SAME authored data. */
+/** Build all twenty-two stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -126,14 +127,20 @@ function world(populate = true) {
   const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
-  const systems = { entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // A separate behavior kind and cursor do not change any fight/reward assertions.
+  registerBehavior(registry, { key: 'rat', entry: 'idle', states: [
+    { key: 'idle', intent: { verb: 'wait' }, transitions: [{ next: 'alert', conditions: [{ type: 'flag', flag: 'danger' }] }] },
+    { key: 'alert', intent: { verb: 'attack' }, transitions: [{ next: 'idle', conditions: [{ type: 'flag', flag: 'safe' }] }] }
+  ] });
+  const minds = new MindSystem({ registry, entities, events });
+  const systems = { minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    entities: {}, slayer: {},
+    minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -149,7 +156,8 @@ function world(populate = true) {
   };
   if (populate) {
     // Retired gaps prove the whole-world manifest preserves the mint continuation.
-    entities.retire(entities.spawn('departed')); entities.spawn('rat'); entities.spawn('bat');
+    entities.retire(entities.spawn('departed')); const rat = entities.spawn('rat'); entities.spawn('bat');
+    minds.think(rat, { flags: { danger: true } });
     // Claim once, then retain a completed-unclaimed task through whole-graph restore.
     slayer.assign({ kind: 'rat', required: 1, reward: { gold: 2 } });
     slayer.recordKill('rat'); slayer.claim();
@@ -179,7 +187,7 @@ function world(populate = true) {
 
 test('rich save restores fresh linked authorities and continues the exact fight', () => {
   const a = world(); const b = world(false); const seen = [];
-  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed', 'ability.learned', 'achievement.earned']) {
+  for (const topic of ['savegame.saved', 'savegame.restored', 'ledger.restored', 'equipment.equipped', 'stat.changed', 'pool.changed', 'faction.changed', 'ability.learned', 'achievement.earned', 'mind.transitioned']) {
     b.events.subscribe(topic, payload => seen.push([topic, payload]));
   }
   const savedEvents = [];
@@ -189,7 +197,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(savedEvents, [{ keys: a.authored.saveOrder }]);
   const r = b.coordinator.restore(save, b.services);
   for (const key of Object.keys(r)) assert.notEqual(r[key], b[key], key);
-  // Prove the entire twenty-one-entry graph, not only the new trophy case.
+  // Prove the entire twenty-two-entry graph, not only the new trophy case.
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   assert.deepEqual(r.achievements.list('hero'), ['survivor']);
   assert.deepEqual(r.achievements.list('foe'), ['secret-victory']);
@@ -237,7 +245,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
 });
 
 test('default data excludes transient services and documents all eighteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -245,8 +253,8 @@ test('default data excludes transient services and documents all eighteen fresh 
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   // Factions is late and independent; retain the encounter author's final binding.
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-7), 'factions');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-5), 'factions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-8), 'factions');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-6), 'factions');
   assert.ok(Object.isFrozen(DEFAULT_MANIFEST.restoreOrder));
   const c = world(); const only = Object.fromEntries(DEFAULT_MANIFEST.entries.map(e => [e.key, c[e.key]]));
   assert.throws(() => createDefaultManifest({ ...only, combat: {} }), /Unknown/);
@@ -367,7 +375,7 @@ test('full eighteen-entry save rebases gathering alongside abilities and binds o
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -469,7 +477,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   b.events.subscribe('achievement.earned', p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 21);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
@@ -497,4 +505,30 @@ test('entity population joins default world save early, fresh and silent', () =>
   assert.deepEqual(r.entities.snapshot(), saved.entities); assert.equal(r.entities.count(), 2);
   assert.equal(r.entities.exists('entity:1'), false); assert.deepEqual(seen, []);
   assert.equal(r.entities.spawn('rat'), 'entity:4'); assert.equal(seen.length, 1);
+});
+
+test('minds whole-world restore preserves cursor, binds fresh entities and cleans retirement silently', () => {
+  const a = world(); const b = world(false); const seen = [];
+  b.events.subscribe('mind.transitioned', value => seen.push(value));
+  // A stale supplied population must be overridden by the staged entity authority.
+  b.services.minds.entities = b.entities;
+  const saved = a.coordinator.save();
+  assert.deepEqual(saved.minds, { states: [['entity:2', 'alert']] });
+  const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
+  assert.notEqual(r.minds, b.minds); assert.deepEqual(r.minds.snapshot(), saved.minds);
+  assert.deepEqual(b.minds.snapshot(), { states: [] }); assert.deepEqual(seen, []);
+  assert.deepEqual(r.minds.think('entity:2'), { verb: 'attack' }); assert.deepEqual(seen, []);
+  assert.deepEqual(r.minds.think('entity:2', { flags: { safe: true } }), { verb: 'wait' });
+  assert.equal(seen.length, 1); assert.equal(seen[0].state, 'idle');
+  r.entities.retire('entity:2'); assert.deepEqual(r.minds.snapshot(), { states: [] });
+  assert.equal(seen.length, 1);
+  assert.throws(() => r.minds.think('entity:2'), /minds.think.*live population/);
+  assert.deepEqual(a.minds.snapshot(), saved.minds); assert.equal(a.entities.exists('entity:2'), true);
+});
+
+test('minds manifest keeps every earlier relative save and restore dependency', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
+  assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('minds'));
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(key => key !== 'minds'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(key => key !== 'minds'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","encounters"]);
 });
