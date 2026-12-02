@@ -19,6 +19,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { SettlementSystem } from '../src/systems/settlements.js';
 import { MindSystem } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
 import { SlayerSystem } from '../src/systems/slayer.js';
@@ -126,14 +127,15 @@ function world(populate = true) {
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
-  const systems = { minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const settlements = new SettlementSystem({ entities, events });
+  const systems = { settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    minds: { registry, events }, entities: {}, slayer: {},
+    settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -177,9 +179,9 @@ function world(populate = true) {
 /** Prove every authority, not a fake eighteen-key manifest of inert stubs. */
 test('groups whole eighteen-authority save restores two groups and all linked peers intact', () => {
   const a = world(); const b = world(false); const saved = a.coordinator.save();
-  assert.equal(DEFAULT_MANIFEST.entries.length, 22);
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-5), ['achievements', 'groups', 'hotbar', 'minds', 'encounters']);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-5), ['achievements', 'groups', 'hotbar', 'minds', 'encounters']);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-6), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'encounters']);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-6), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'encounters']);
   const seen = [];
   for (const topic of ['created', 'joined', 'roleAssigned', 'left', 'dissolved']) b.events.subscribe('group.' + topic, p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
