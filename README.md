@@ -108,6 +108,7 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 - **Fishing pattern** — Gathering data with rod gates, deterministic catches and atomic bait/catch/cooldown composition.
 - **Mail pattern** — Unique letter data and atomic banking packages between ordinary mailbox ledgers.
 - **NPC player-level scaling pattern** — Game-authored level-event policy re-authors NPC bases through stats; no scaling authority.
+- **World interaction pattern** — Game-owned spatial selection and effects compose live entities with dialogue-gated mind intents; no dispatcher authority.
 - **Durability pattern** — Game-authored instance wear, action gates and free or atomic material-cost repair without replacing serials.
 - **Cooking-as-crafting-data pattern** — Ordinary recipes produce edible stacks consumed through authored packages.
 - **Core transaction coordinator** — Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state.
@@ -116,9 +117,8 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 ### TODO
 
-These capabilities are not built yet; these descriptions mark seams, not promised APIs.
-
-- **World interaction dispatcher** — Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks.
+None. Every capability from the original feature census is built or dissolved
+as a composition pattern.
 
 The detailed pattern sections below retain their deferred work: fishing rarity,
 depletion/respawn, skill/XP, calendar-driven weather/time gates and the minigame;
@@ -572,3 +572,24 @@ with several players must explicitly route their event lanes.
 This remains 33 systems and twenty-five default saved authorities. The example
 composes existing snapshot/restore APIs; it does not add a default per-NPC save
 entry, automatic spawn scaling, combat rebalance, or a multiplayer router.
+
+## World interaction pattern
+
+World interaction dispatcher is a dissolved pattern, not a new system. See
+[tests/world-interaction-pattern.test.js](tests/world-interaction-pattern.test.js).
+Input and space are game-owned: the game resolves the live population identity
+from its own spatial data. Registered minds choose authored intent data (the
+verb), one edge per explicit think. Permission uses the dialogue condition
+dialect against game-supplied facts, the same lane as settlement service gates;
+the proof uses those guards in minds and rechecks current permission game-side.
+The looked-at object is an unsaved moment, following targeting, not a bond,
+roster or ledger. Effects are game-side; prompts belong to the rendering era.
+
+The proof routes two kinds to different game handlers by verb data alone,
+refuses effects when permission is absent or revoked, checks ordinary frozen
+mind receipts and repeated interactions without accumulation, then restores
+population and mind cursors through their existing JSON snapshot/restore APIs.
+Neither selection, perception, prompts nor effect history enters those saves.
+Only the ordinary population and mind cursor persist: no interaction-owned
+truth, snapshot, manifest entry or new production module is needed.
+This remains 33 systems and twenty-five default saved authorities.
