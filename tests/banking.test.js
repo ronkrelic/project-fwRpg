@@ -228,3 +228,37 @@ test('banking interleaves two owners and vault-to-vault without a shared pot', (
   assert.equal(w.guild.currency('gold'), 1); assert.equal(w.destination.currency('gold'), 7);
   assert.equal(w.source.currency('gold'), 2); assert.equal(w.guild.capacity, 3); assert.equal(w.destination.capacity, null);
 });
+
+
+for (const failingSide of ['source', 'destination']) {
+  test('banking late second counter failure is atomic on ' + failingSide, () => {
+    const w = world(); w.source.setCurrency('silver', 4);
+    if (failingSide === 'destination') w.destination.setCurrency('silver', Number.MAX_SAFE_INTEGER);
+    const request = mixed(w);
+    request.currencies.push({ name: 'silver', amount: failingSide === 'source' ? 5 : 1 });
+    rejected(w, request, new RegExp(failingSide + '.*changeCurrency silver'));
+  });
+}
+
+test('banking total-slot overflow rejects even with unlimited destination capacity', () => {
+  const w = world();
+  registerItem(w.registry, { key: 'grain', name: 'Grain', stackable: true, maxStack: 1 });
+  w.destination.add('grain', Number.MAX_SAFE_INTEGER);
+  rejected(w, { stacks: [{ item: 'ore', count: 1 }] }, /destination.*Capacity arithmetic overflow/);
+});
+
+test('banking destination validates unique definitions without changing source or identity', () => {
+  const w = world(); const registry = new DefinitionRegistry();
+  const other = new InventoryLedger({ registry, events: w.events, ids: new SerialIdGenerator('other') });
+  const before = other.snapshot();
+  rejected(w, { instances: [w.relic.serial] }, /destination.*importInstance/, w.source, other);
+  assert.deepEqual(other.snapshot(), before);
+});
+
+test('banking reverse transfer into a full inventory leaves its vault untouched', () => {
+  const w = world(1); w.bank.transfer(w.source, w.destination, { instances: [w.relic.serial] });
+  const packed = new InventoryLedger({ registry: w.registry, events: w.events, ids: new SerialIdGenerator('packed'), capacity: 0 });
+  const before = packed.snapshot();
+  rejected(w, { instances: [w.relic.serial] }, /destination.*capacity/, w.destination, packed);
+  assert.deepEqual(packed.snapshot(), before);
+});
