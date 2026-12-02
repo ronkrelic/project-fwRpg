@@ -386,3 +386,23 @@ test('websocket LOOPBACK: Node connector rejects a forged server accept', async 
   t.after(async () => { for (const s of sockets) s.destroy(); await new Promise(resolve => server.close(resolve)); });
   await assert.rejects(connectWebSocket('ws://127.0.0.1:' + server.address().port), /Invalid server handshake/);
 });
+
+test('websocket LOOPBACK: coalesced greeting survives async connector wrappers', async t => {
+  const server = createServer(), sockets = [];
+  server.on('upgrade', (req, socket) => {
+    sockets.push(socket); socket.on('error', () => {});
+    const response = 'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + websocketAccept(req.headers['sec-websocket-key']) + '\r\n\r\n';
+    // A single TCP write makes the WebSocket frame part of HTTP's upgrade head.
+    socket.write(Buffer.concat([Buffer.from(response), encodeFrame(Buffer.from('welcome'), { opcode: 1 })]));
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(async () => { for (const s of sockets) s.destroy(); await new Promise(resolve => server.close(resolve)); });
+  const wrapped = async () => await connectWebSocket('ws://127.0.0.1:' + server.address().port);
+  const c = await wrapped(); t.after(() => c.terminate());
+  assert.equal(await next(c, 'message'), 'welcome');
+});
+test('websocket connection: injected client entropy may never disable masking', () => {
+  class Sink extends EventEmitter { destroyed = false; writableLength = 0; write() { assert.fail('No unmasked write'); } }
+  const c = new WebSocketConnection(new Sink(), { client: true, entropy: () => null });
+  assert.throws(() => c.send('no'), /four-byte mask/);
+});
