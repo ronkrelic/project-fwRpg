@@ -26,7 +26,8 @@
  *
  * Deliberately absent: combat (stateless), bus (transient), clock (injected), and
  * conversations (only dialogue flags persist). Abilities save remaining durations
- * rebased to the load clock; pools save elapsed regen rebased to that clock. Real
+ * rebased to the load clock; gathering uses the same remaining-cooldown policy.
+ * Pools save elapsed regen rebased to that clock. Real
  * time spent off-line is NOT automatically elapsed gameplay. Freeze/sample time
  * outside this module for exact replay; explicitly advance after load for an
  * off-line-time policy. SeededRandom DOES expose snapshot/restore in core, contrary
@@ -53,9 +54,10 @@ import { QuestLog } from './quests.js';
 import { DialogueRunner } from './dialogue.js';
 import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
+import { GatheringSystem } from './gathering.js';
 
 /**
- * Authored default ordering data, separate from execution. Thirteen saved entries.
+ * Authored default ordering data, separate from execution. Fourteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -74,7 +76,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'trading', type: 'Vendor' },
     { key: 'dialogue', type: 'DialogueRunner' },
     { key: 'encounters', type: 'EncounterSystem' },
-    { key: 'factions', type: 'FactionSystem' }
+    { key: 'factions', type: 'FactionSystem' },
+    { key: 'gathering', type: 'GatheringSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -87,6 +90,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'leveling', // XP metadata accompanies the already-grown saved stat bases.
     'quests', // Claim cursors accompany ledger/XP, only between whole operations.
     'trading', // Depletion accompanies the same saved player ledger.
+    'gathering', // Eleventh: capture remaining cooldowns beside ledger consumers, between complete harvests.
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
     'factions', // Independent explicit-change standings; late, before final lifecycle capture.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
@@ -102,6 +106,9 @@ export const DEFAULT_MANIFEST = freezeData({
     'abilities', // Match saved effects to restored stats; costs bind restored pools.
     'quests', // Bind optional reward authorities only after items and leveling.
     'trading', // Bind depletion to restored ledger; independent of quest progress.
+    'gathering', // Eleventh: inert timestamps need no inventory at restore; bind fresh items for future harvests.
+    // Gates are NOT replayed; earlier leveling/stats/talents are only future live services.
+    // Keep existing relative order and encounters last; no new expiry/stat side effects.
     'dialogue', // Bind condition/effect services after quests and other authorities.
     'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
@@ -110,7 +117,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -137,7 +144,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the thirteen keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the fourteen keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
@@ -166,6 +173,11 @@ export function createDefaultManifest(systems) {
         if (['quests', 'dialogue', 'talents', 'learned'].includes(key)) linked.leveling = r.leveling;
         if (key === 'dialogue') linked.quests = r.quests;
         if (key === 'abilities') linked.pools = r.pools;
+        // Gathering never restores/grants inventory: these are future-use bindings only.
+        if (key === 'gathering') {
+          linked.items = r.items; linked.stats = r.stats;
+          linked.leveling = r.leveling; linked.talents = r.talents;
+        }
         // Maps are game-authored because identities and actor counts are game data.
         // Callers MUST build them from r, not from old running instances.
         if (key === 'learned') linked.talents = r.talents;
