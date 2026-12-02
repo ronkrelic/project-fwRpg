@@ -19,83 +19,6 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
-import { MountSystem } from '../src/systems/mounts.js';
-import { SettlementSystem } from '../src/systems/settlements.js';
-import { MindSystem } from '../src/systems/minds.js';
-import { EntityRegistry } from '../src/systems/entities.js';
-import { SlayerSystem } from '../src/systems/slayer.js';
-import { QuestLog, registerQuest } from '../src/systems/quests.js';
-import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
-import { Vendor, registerVendor } from '../src/systems/trading.js';
-import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
-import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
-import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
-import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
-import { GroupSystem } from '../src/systems/groups.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
-import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
-import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
-
-/** Make a key-based pair fixture; state lives in the adapter, never the coordinator. */
-function manifest(entries) {
-  return { entries, saveOrder: entries.map(e => e.key), restoreOrder: entries.map(e => e.key) };
-}
-/** A constructor adapter returns detached data to make order/failure tests obvious. */
-function pair(key, value = { n: 1 }) {
-  return { key, snapshot: () => value, restore: state => structuredClone(state) };
-}
-/** Build all twenty stateful systems and a second actor with the SAME authored data. */
-function world(populate = true) {
-  const registry = new DefinitionRegistry(); const events = new EventBus();
-  const clock = new ManualClock(1000); const random = new SeededRandom(1);
-  for (const [key, base] of [['power', 2], ['hpMax', 20], ['initiative', 0]]) {
-    registerStat(registry, { key, name: key, base });
-  }
-  // Identity packages use an orthogonal stat, preserving the existing fight assertions.
-  registerStat(registry, { key: 'heritage', name: 'Heritage', base: 0 });
-  registerRace(registry, { key: 'elf', name: 'Elf', modifiers: [{ stat: 'heritage', value: 1 }] });
-  registerRace(registry, { key: 'human', name: 'Human', modifiers: [] });
-  registerClass(registry, { key: 'warrior', name: 'Warrior', modifiers: [{ stat: 'heritage', value: 2 }] });
-  registerClass(registry, { key: 'commoner', name: 'Commoner', modifiers: [] });
-  registerItem(registry, { key: 'potion', name: 'Potion', stackable: true, maxStack: 10 });
-  registerSlot(registry, { key: 'hand', name: 'Hand' });
-  registerItem(registry, { key: 'sword', name: 'Sword', stackable: false,
-    equipment: { slot: 'hand', effects: [{ key: 'power', type: 'flat', value: 3 }] } });
-  registerCurve(registry, { key: 'growth', name: 'Growth', thresholds: [0, 10, 100],
-    growth: [[], [{ key: 'power', amount: 2 }, { key: 'hpMax', amount: 5 }], []] });
-  registerPool(registry, { key: 'hp', name: 'Health', stat: 'hpMax', regen: 0.1 });
-  registerEffect(registry, { key: 'boon', name: 'Boon', stacking: 'refresh', duration: 100,
-    effects: [{ key: 'power', type: 'flat', value: 4 }] });
-  registerAbility(registry, { key: 'rally', name: 'Rally', cooldown: 50,
-    applications: [{ effect: 'boon', to: 'self' }], costs: [{ pool: 'hp', amount: 3 }] });
-  // A separately learned ability and a talent grant share one knowledge authority.
-  for (const key of ['insight', 'focus']) registerAbility(registry, { key, name: key, cooldown: 0,
-    applications: [{ effect: 'boon', to: 'self' }] });
-  registerQuest(registry, { key: 'journey', name: 'Journey', stages: [
-    { key: 'gather', name: 'Gather', objectives: [{ key: 'herbs', description: 'Herbs', count: 2 }] },
-    { key: 'return', name: 'Return', objectives: [{ key: 'home', description: 'Home', count: 3 }] }
-  ] });
-  registerDialogue(registry, { key: 'hello', name: 'Hello', entry: 'entry', nodes: [
- * Whole eighteen-authority proof, including populated rosters and trophy cases.
- * Mirrors savegame's real-world fixture without importing/executing its tests.
- * @module tests/groups-save
- */
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { EventBus } from '../src/core/events.js';
-import { ManualClock } from '../src/core/clock.js';
-import { SeededRandom } from '../src/core/random.js';
-import { SerialIdGenerator } from '../src/core/identity.js';
-import { DefinitionRegistry } from '../src/core/registry.js';
-import { InventoryLedger, registerItem } from '../src/systems/items.js';
-import { StatBlock, registerStat } from '../src/systems/stats.js';
-import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
-import { LevelState, registerCurve } from '../src/systems/leveling.js';
-import { LearnedSystem, registerLearningGate } from '../src/systems/learned.js';
-import { TalentSystem, registerTalent } from '../src/systems/talents.js';
-import { FactionSystem, registerFaction } from '../src/systems/factions.js';
-import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
-import { PoolSystem, registerPool } from '../src/systems/pools.js';
 import { PetSystem } from '../src/systems/pets.js';
 import { MountSystem } from '../src/systems/mounts.js';
 import { SettlementSystem } from '../src/systems/settlements.js';
@@ -314,4 +237,3 @@ test('groups and achievements interleave restore in order without replay or live
   assert.deepEqual(b.coordinator.save(), before);
   assert.equal(r.groups.currentGroup('hero'), 'trail');
 });
-  
