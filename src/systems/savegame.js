@@ -50,6 +50,7 @@ import { TalentSystem } from './talents.js';
 import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
+import { MountSystem } from './mounts.js';
 import { SettlementSystem } from './settlements.js';
 import { MindSystem } from './minds.js';
 import { EntityRegistry } from './entities.js';
@@ -66,7 +67,7 @@ import { GroupSystem } from './groups.js';
 import { HotbarSystem } from './hotbar.js';
 
 /**
- * Authored default ordering data, separate from execution. Twenty-three saved entries.
+ * Authored default ordering data, separate from execution. Twenty-four saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -95,7 +96,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'groups', type: 'GroupSystem' },
     { key: 'hotbar', type: 'HotbarSystem' },
     { key: 'minds', type: 'MindSystem' },
-    { key: 'settlements', type: 'SettlementSystem' }
+    { key: 'settlements', type: 'SettlementSystem' },
+    { key: 'mounts', type: 'MountSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -125,6 +127,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
     'minds', // Pure cursors; population is already captured. Keep all prior ordering.
     'settlements', // Live rosters/catalogs; after population, before encounters.
+    'mounts', // Durable bonds reference population; keep all earlier relative ordering.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -160,12 +163,13 @@ export const DEFAULT_MANIFEST = freezeData({
     'hotbar', // Encounters remains the final lifecycle binding.
     'minds', // Entity identities resolve against fresh entities, never old peers.
     'settlements', // Live rosters/catalogs; after population, before encounters.
+    'mounts', // Durable bonds reference population; keep all earlier relative ordering.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
-const types = { SettlementSystem, MindSystem, EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
+const types = { MountSystem, SettlementSystem, MindSystem, EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
   SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
@@ -241,9 +245,9 @@ export function createDefaultManifest(systems) {
         // publication through the staging facade; no restore events escape early.
         // Minds need future ordinary retire subscriptions, just like hotbar needs
         // ledger subscriptions. Link the staged population, not the supplied one.
-        if (key === 'minds' || key === 'settlements') {
-          if (typeof options.events?.subscribe !== 'function') throw new TypeError('Minds restore subscription bus required');
-          return (key === 'minds' ? MindSystem : SettlementSystem).restore(state, { ...options, entities: r.entities, events: {
+        if (key === 'minds' || key === 'settlements' || key === 'mounts') {
+          if (typeof options.events?.subscribe !== 'function') throw new TypeError('Population reference restore subscription bus required');
+          return (key === 'minds' ? MindSystem : key === 'mounts' ? MountSystem : SettlementSystem).restore(state, { ...options, entities: r.entities, events: {
             publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
           } });
         }
