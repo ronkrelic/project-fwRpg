@@ -120,6 +120,130 @@ function table(input) {
  * @returns {object} Frozen definition. @throws {Error} Invalid data or duplicate key; no insertion on failure.
  */
 export function registerTalent(registry, data) {
+ * Permanent, per-character choices over immutable talent definitions. Stats owns
+ * ALL modifier arithmetic; leveling owns the current level. This ledger owns only
+ * owned keys and earned/spent points, never a copied level or derived stat value.
+ *
+ * Register through registerTalent so available() can enumerate definitions:
+ * DefinitionRegistry intentionally has no enumeration method. The weak catalog
+ * contains keys only, scoped to the registry, never character ownership. Games
+ * using registry.register directly may supply keys in the constructor instead.
+ *
+ * Points table: positive integer property names map reached levels to points;
+ * 'default' is the fallback per level. Level one counts. Sync computes a cumulative
+ * entitlement from the LIVE LevelState, then credits only above the saved high
+ * water mark. Lowering a table never revokes points; raising it can grant more.
+ * Hand-editors: keep the same authored table on load unless changing entitlement
+ * intentionally. Custom awards are a separate saved total and cannot be erased
+ * by sync. Sync is explicit, not a subscription or a second level authority.
+ *
+ * Each talent costs exactly one point. Effects are StatBlock recipes only. One
+ * reserved 'talent:<key>' modifier holds ALL effects, installed in one atomic
+ * replaceModifiers transaction. Reserve this namespace AND a different stats ID
+ * generator prefix. Empty effects are valid narrative choices and install none.
+ * Observers may read, but must not mutate linked authorities during a commit.
+ * Reentrant talent mutations and snapshots are rejected until notifications end.
+ *
+ * No respec: ownership is permanent. A future respec policy must explicitly undo
+ * recipes and settle the spent ledger; deleting keys by hand is not that policy.
+ * Optional grants:[abilityKey] honor the learned-ability seam, not stat effects.
+ * Bind the character's LearnedSystem explicitly with bindLearned after constructing
+ * both authorities. choose stages ownership/points, then grantAll stages knowledge
+ * and commits the validated stat recipe. Any rejected grant rolls back ownership
+ * and points before any stat write; every observer sees the complete choice.
+ * Restore NEVER replays grants: learned knowledge is restored separately afterwards.
+ *
+ * Restore stats BEFORE talents and talents BEFORE pools (stat-derived maxima).
+ * Leveling must also be restored before talents binds it. Existing exact recipes
+ * are retained in order; absent recipes are atomically reapplied. Conflicts and
+ * orphan talent recipes reject the save, rather than stacking or silently fixing
+ * inconsistent authorities. Restore does NOT recheck historical prerequisites:
+ * temporary stat buffs may have expired since a legitimate permanent choice.
+ * Saves are plain unversioned data, taken between complete operations.
+ * @module systems/talents
+ */
+import { assertKey, copyData, freezeData } from '../core/data.js';
+import { StatBlock } from './stats.js';
+import { CharacterSystem } from './character.js';
+import { LevelState } from './leveling.js';
+
+// Immutable definitions are shared; this weak index cannot leak keys to another registry.
+const catalogs = new WeakMap();
+
+/** Default authored entitlement: one point at every reached level, including one. */
+export const DEFAULT_POINTS_BY_LEVEL = freezeData({ default: 1 });
+
+/** Require exact plain-data fields; typos must fail before any state changes. */
+function fields(value, allowed, required = allowed) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Talent object required');
+  for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new TypeError('Unknown talent field: ' + key);
+  for (const key of required) if (!Object.hasOwn(value, key)) throw new TypeError('Missing talent field: ' + key);
+}
+
+/** Safe integer ledger arithmetic prevents silent precision loss, including sums. */
+function points(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('Points must be a nonnegative safe integer');
+  return value;
+}
+
+/** Validate only this fixed vocabulary; stat existence/arithmetic stays with stats. */
+function definition(data) {
+  fields(data, ['key', 'name', 'description', 'prerequisites', 'effects', 'grants'], ['key', 'name', 'prerequisites', 'effects']);
+  assertKey(data.key); assertKey(data.name);
+  if (data.description !== undefined && typeof data.description !== 'string') throw new TypeError('Talent description must be text');
+  const p = data.prerequisites;
+  fields(p, ['minLevel', 'statAtLeast', 'talents', 'race', 'class'], []);
+  // Identity restrictions are single keys, not arrays: each character has exactly one.
+  for (const kind of ['race', 'class']) if (p[kind] !== undefined) assertKey(p[kind]);
+  if (p.minLevel !== undefined && (!Number.isSafeInteger(p.minLevel) || p.minLevel < 1)) throw new RangeError('Invalid minLevel');
+  if (p.statAtLeast !== undefined) {
+    fields(p.statAtLeast, ['stat', 'value']); assertKey(p.statAtLeast.stat);
+    if (!Number.isFinite(p.statAtLeast.value)) throw new TypeError('Stat threshold must be finite');
+  }
+  if (p.talents !== undefined) {
+    if (!Array.isArray(p.talents)) throw new TypeError('Prerequisite talents required');
+    const seen = new Set();
+    for (const key of p.talents) {
+      assertKey(key);
+      if (key === data.key || seen.has(key)) throw new Error('Self or duplicate talent prerequisite');
+      seen.add(key);
+    }
+  }
+  // Missing grants preserves the original stat-only path exactly; empty grants is inert.
+  if (data.grants !== undefined) {
+    if (!Array.isArray(data.grants)) throw new TypeError('Talent grants must be an array');
+    const seen = new Set();
+    for (const key of data.grants) {
+      assertKey(key);
+      if (seen.has(key)) throw new Error('Duplicate talent ability grant');
+      seen.add(key);
+    }
+  }
+  if (!Array.isArray(data.effects)) throw new TypeError('Talent effects required');
+  for (const effect of data.effects) {
+    fields(effect, ['key', 'type', 'value']); assertKey(effect.key);
+    if (!['flat', 'percent'].includes(effect.type) || !Number.isFinite(effect.value)) throw new TypeError('Invalid talent stat effect');
+  }
+  return data;
+}
+
+/** Validate and isolate authored level-to-points data, not saved character levels. */
+function table(input) {
+  const data = copyData(input);
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.hasOwn(data, 'default')) throw new TypeError('Points table default required');
+  for (const [key, value] of Object.entries(data)) {
+    if (key !== 'default' && (!/^[1-9][0-9]*$/.test(key) || !Number.isSafeInteger(Number(key)))) throw new TypeError('Invalid points table level');
+    points(value);
+  }
+  return freezeData(data);
+}
+
+/**
+ * Register isolated JSON and index its key for enumeration in this registry only.
+ * @param {object} registry DefinitionRegistry. @param {object} data Talent definition.
+ * @returns {object} Frozen definition. @throws {Error} Invalid data or duplicate key; no insertion on failure.
+ */
+export function registerTalent(registry, data) {
   const stored = definition(copyData(data));
   const result = registry.register(stored.key, stored);
   if (!catalogs.has(registry)) catalogs.set(registry, new Set());
@@ -129,21 +253,23 @@ export function registerTalent(registry, data) {
 
 /** Per-character choice ledger; no automatic leveling/event subscriptions. */
 export class TalentSystem {
-  #registry; #stats; #leveling; #events; #table; #keys; #learned;
+  #character; #registry; #stats; #leveling; #events; #table; #keys; #learned;
   #owned = new Set(); #synced = 0; #awarded = 0; #spent = 0; #busy = false;
 
   /**
    * Bind existing authorities, without awarding starting points implicitly.
-   * @param {object} options Registry, stats, leveling, events; optional pointsByLevel and generic-registration keys.
+   * @param {object} options Registry, stats, leveling, events; optional character, pointsByLevel and generic-registration keys.
    * @returns {TalentSystem} Empty independent ledger. @throws {Error} Invalid services, table or keys.
    */
-  constructor({ registry, stats, leveling, events, pointsByLevel = DEFAULT_POINTS_BY_LEVEL, keys = [] } = {}) {
+  constructor({ character, registry, stats, leveling, events, pointsByLevel = DEFAULT_POINTS_BY_LEVEL, keys = [] } = {}) {
     if (!registry || typeof registry.get !== 'function') throw new TypeError('Talent registry required');
     if (!(stats instanceof StatBlock)) throw new TypeError('StatBlock required');
     if (!(leveling instanceof LevelState)) throw new TypeError('LevelState required');
     if (!events || typeof events.publish !== 'function') throw new TypeError('Event bus required');
     if (!Array.isArray(keys) || new Set(keys).size !== keys.length) throw new TypeError('Unique talent keys required');
     for (const key of keys) { assertKey(key); definition(registry.get(key)); }
+    if (character !== undefined && !(character instanceof CharacterSystem)) throw new TypeError('CharacterSystem required');
+    this.#character = character;
     this.#registry = registry; this.#stats = stats; this.#leveling = leveling; this.#events = events;
     this.#table = table(pointsByLevel); this.#keys = [...keys];
   }
@@ -180,6 +306,14 @@ export class TalentSystem {
     for (const key of p.talents ?? []) {
       this.#definition(key); // Missing authored references are errors, not unmet ownership.
       if (!this.#owned.has(key)) result.push({ type: 'talents', key, reason: 'Requires talent ' + key });
+    }
+    // Match learned/crafting's optional-service policy: absent authority is an
+    // explicit configuration error at use, not a passing gate or invented identity.
+    // No identity reads occur for old data, preserving the original ungated path.
+    for (const kind of ['race', 'class']) {
+      if (p[kind] === undefined) continue;
+      if (!this.#character) throw new Error('Character service required by talent ' + kind + ' prerequisite');
+      if (this.#character.who()?.[kind] !== p[kind]) result.push({ type: kind, key: p[kind], reason: 'Requires ' + kind + ' ' + p[kind] });
     }
     return result;
   }
@@ -323,3 +457,4 @@ export class TalentSystem {
     return result;
   }
 }
+  
