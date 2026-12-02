@@ -50,6 +50,7 @@ import { TalentSystem } from './talents.js';
 import { FactionSystem } from './factions.js';
 import { PoolSystem } from './pools.js';
 import { AbilitySystem } from './abilities.js';
+import { SlayerSystem } from './slayer.js';
 import { QuestLog } from './quests.js';
 import { DialogueRunner } from './dialogue.js';
 import { Vendor } from './trading.js';
@@ -62,7 +63,7 @@ import { GroupSystem } from './groups.js';
 import { HotbarSystem } from './hotbar.js';
 
 /**
- * Authored default ordering data, separate from execution. Nineteen saved entries.
+ * Authored default ordering data, separate from execution. Twenty saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -78,6 +79,7 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'pools', type: 'PoolSystem' },
     { key: 'abilities', type: 'AbilitySystem' },
     { key: 'quests', type: 'QuestLog' },
+    { key: 'slayer', type: 'SlayerSystem' },
     { key: 'trading', type: 'Vendor' },
     { key: 'dialogue', type: 'DialogueRunner' },
     { key: 'encounters', type: 'EncounterSystem' },
@@ -98,6 +100,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'items', // Independent ledger, including equipment capacity exemptions.
     'equipment', // References serials/recipes now captured by their authorities.
     'leveling', // XP metadata accompanies the already-grown saved stat bases.
+    'slayer', // Independent task/streak snapshot; no reward authority is read.
     'quests', // Claim cursors accompany ledger/XP, only between whole operations.
     'trading', // Depletion accompanies the same saved player ledger.
     'gathering', // Eleventh: capture remaining cooldowns beside ledger consumers, between complete harvests.
@@ -131,6 +134,7 @@ export const DEFAULT_MANIFEST = freezeData({
     'learned', // After talents: registry alone validates history; after talents only to bind the fresh graph.
     'pools', // Resolve maxima against restored stats including equipment recipes.
     'abilities', // Match saved effects to restored stats; costs bind restored pools.
+    'slayer', // Inert task/streak restore; rewards stay game-owned plain data.
     'quests', // Bind optional reward authorities only after items and leveling.
     'trading', // Bind depletion to restored ledger; independent of quest progress.
     'gathering', // After trading: inert timestamps need no inventory at restore; bind fresh items for future harvests.
@@ -149,7 +153,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
+  SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -176,7 +180,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the nineteen keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the twenty keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
