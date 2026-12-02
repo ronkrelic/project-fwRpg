@@ -64,12 +64,14 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 31 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 32 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
 
 ### DONE
+
+- **mounts** — Durable one-owner-per-live-mount bonds, unlimited owner stables, opaque editable cargo and silent retirement cleanup; riding remains game-side.
 
 - **minds** — Kind-authored deterministic behavior states emit static intents from game-authored perception; per-entity cursors save and retire silently with the population.
 
@@ -114,7 +116,6 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
 - **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
 - **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
 - **World interaction dispatcher** — Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks.
@@ -148,10 +149,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has twenty-three entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty-four entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, minds made twenty-two, and settlements makes twenty-three. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, settlements, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, minds made twenty-two, settlements made twenty-three, and mounts makes twenty-four. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, settlements, mounts, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -315,7 +316,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the twenty-three default authorities, with no durability adapter or new
+as one of the twenty-four default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -499,3 +500,29 @@ Allocator continuation survives even empty saves. No transaction enrollment or
 other gameplay system's state is involved. Contracts live in
 [settlement tests](tests/settlements.test.js) and the
 [whole-world save fixture](tests/savegame.test.js).
+
+## Mount bonds
+
+Import `MountSystem` from `src/systems/mounts.js` and construct it with
+`{ entities, events }`. A mount is a live population individual; the owner is
+opaque game-authored plain data, not a population lookup. `bond(owner, mount, cargo)`
+refuses an unknown or already-bonded mount. Any number of mounts may share an
+owner. `update(mount, cargo)` replaces cargo in place; no framework operation
+interprets trust, names or other cargo fields. `release(mount)` removes the whole
+bond without history, leaving the living mount free to bond again.
+
+`lookup(mount)` returns a frozen `{ owner, mount, cargo }` record or null;
+`ownerOf(mount)` returns its owner or null (use lookup to distinguish a null
+owner). `mounts(owner)` returns frozen bond records in bond order; `count()`
+counts all bonds and `count(owner)` counts that owner's stable. Owner comparison
+is structural plain-data equality without coercion. Inputs and snapshots are
+detached; authored cargo survives JSON save/restore verbatim.
+
+Ordinary frozen `mount.bonded`, `mount.released` and `mount.updated` receipts
+follow committed state. Update receipts contain `{ mount, previous, data }`;
+bond/release receipts contain the bond record. Retirement silently drops only
+the retired mount's bond. The twenty-fourth saved authority restores after
+entities with fresh population links and the ordinary subscription bridge.
+There is no riding state, motion/space, pet behavior, allocator, transaction
+enrollment or history here: battle pets remain a separate future system.
+[Contract tests](tests/mounts.test.js) and [whole-world proofs](tests/savegame.test.js).
