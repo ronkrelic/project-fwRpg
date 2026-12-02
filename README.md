@@ -94,10 +94,19 @@ adapter appended to `createDefaultManifest`'s editable output, not a mail
 manifest entry. Delivery observers listen to `bank.transferred` or games publish
 their own event; there is no native mail event. Presentation is rendering-era.
 
-**Read/edit seam:** instance data is copied at mint and deeply frozen. There is
-no public instance-data edit/update verb today, so marking an existing letter
-read by editing its data is NOT currently supported. Editing a detached snapshot
-is not a live update API, and remove/import is not an update convention. The
-smallest candidate additive fix is `updateInstanceData(serial, data)`, reusing
-mint-time JSON validation/isolation with an explicit notification contract; it
-awaits the owner's ruling. No production change is made by this pattern.
+**Owner-authorized instance-data amendment:** mark a delivered letter read with
+`mailbox.updateInstanceData(serial, { ...letter.data, read: true })`.
+`InventoryLedger.updateInstanceData(serial, data)` requires an instance held by
+that ledger and a valid JSON object. It REPLACES the payload wholesale, never
+merges: the game explicitly preserves fields it wants to keep, avoiding hidden
+patch policy. Key and serial do not change; identity-like fields inside data
+remain only data. Input is deeply copied and returned records/read views are
+deeply frozen. Updated data round-trips through the existing ledger snapshot
+and mailbox adapter without extra persistence machinery.
+
+The ledger remains the sole identity/data authority for what it holds; read-state
+and inscriptions deserve mint-time validation and isolation. The synchronous
+`item.updated` event carries frozen `{key, serial, data}` after commit. Observers
+must not mutate linked authorities; a throwing listener does not undo the update.
+This is a purely additive single-ledger verb: the transaction/draft command set
+is unchanged. Any future two-ledger atomic edit needs a separate owner ruling.
