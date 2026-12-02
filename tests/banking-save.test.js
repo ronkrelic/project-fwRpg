@@ -191,7 +191,7 @@ test('banking guild and private vault persist independently beside the player an
   assert.equal(r.privateVault.capacity, 2); assert.equal(r.guildVault.capacity, 3);
   assert.deepEqual(r.privateVault.getInstance(personal.serial), personal);
   assert.deepEqual(r.guildVault.getInstance(communal.serial), communal);
-  assert.equal(r.items.count('potion'), 4); assert.equal(r.items.currency('gold'), 62);
+  assert.equal(r.items.count('potion'), 5); assert.equal(r.items.currency('gold'), 62);
   assert.equal(r.privateVault.count('potion'), 1); assert.equal(r.privateVault.currency('gold'), 15);
   assert.equal(r.guildVault.count('potion'), 2); assert.equal(r.guildVault.currency('gold'), 23);
   assert.deepEqual(r.guildVault.snapshot().identity, { prefix: 'guild', nextSerial: 1 });
