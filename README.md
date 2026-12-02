@@ -64,12 +64,14 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 29 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 30 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
 
 ### DONE
+
+- **minds** — Kind-authored deterministic behavior states emit static intents from game-authored perception; per-entity cursors save and retire silently with the population.
 
 - **items** — Item definitions, stack counts, unique serials, currencies and capacity in one inventory ledger.
 - **stats** — Authoritative base values and modifier recipes, with computed values derived on read.
@@ -110,7 +112,6 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **AI/NPC behavior** — Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed.
 - **Settlements** — Authored settlement state and lifecycle without duplicating inventory, groups or faction standings.
 - **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
 - **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
@@ -146,10 +147,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has twenty-one entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty-two entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, and entities makes twenty-one. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, and minds makes twenty-two. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -313,7 +314,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the twenty-one default authorities, with no durability adapter or new
+as one of the twenty-two default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -379,7 +380,7 @@ authority preserves live/completed-unclaimed task data and streak without
 replaying kills or paying rewards. Restore services are `slayer: {}`; the
 savegame coordinator supplies the staged events bus.
 
-The six TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+The five TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
 for the implementation coverage index and [slayer tests](tests/slayer.test.js)
 for executable lifecycle and transaction contracts.
 
@@ -406,8 +407,59 @@ services `entities: {}`. As with item serials, the allocator never wraps and
 invalid non-JSON input is outside the data contract. Never share its generator
 with another authority or rewind a saved lineage's counter.
 
-This build deliberately adds no transaction enrollment, targeting/encounter/
-summons integration, minds, placement, respawn timer, payload or exit reason.
+The entity authority deliberately adds no transaction enrollment, targeting/encounter/
+summons integration, placement, respawn timer, payload or exit reason. Minds live
+in their separate authority described below.
 Games author every birth and exit. Future systems can reference these identities
 without becoming a second existence authority. See [entity tests](tests/entities.test.js)
 and the [whole-world save contracts](tests/savegame.test.js).
+
+## Minds: explicit perception, static intent
+
+Import `MindSystem` and `registerBehavior` from `src/systems/minds.js`.
+Behaviors follow the existing validated registration-helper/DefinitionRegistry
+pattern, not a new per-call definition table. A behavior key IS the entity kind.
+DefinitionRegistry uses string keys; missing behavior (including non-string kinds)
+refuses loudly when thought with. States may be an array or a key-to-state map,
+with each map key equal to its state's key, like dialogue nodes.
+
+`registerBehavior(registry, { key: 'rat', entry: 'idle', states: [
+  { key: 'idle', intent: { verb: 'wait' }, transitions: [
+    { next: 'alert', conditions: [{ type: 'flag', flag: 'danger' }] }
+  ] },
+  { key: 'alert', intent: { verb: 'attack' } }
+] })` authors a graph. Construct `new MindSystem({ registry, entities, events })`
+and call `think(identity, { flags: { danger: true } })` to receive
+`{ verb: 'attack' }`. Minds choose the verb; the world chooses the object.
+Intents are exactly the state's static JSON, copied and frozen: no templates,
+fact substitution, effects, combat/dialogue execution, memories, timers, random
+choices or framework loop. The game authors facts and explicitly calls think.
+
+First think starts at entry and may follow the first matching transition.
+Each call takes at most one edge, conditions ANDed; no matching edge retains the
+current state. Self edges do not emit duplicate transition receipts. The plain
+data guard dialect matches dialogue: flag, statAtLeast/statAtMost, hasItem,
+currencyAtLeast, questActive/questCompleted/questNotStarted. Perception supplies
+`flags`, `stats`, `items`, `currencies` maps and `activeQuests`,
+`completedQuests` arrays. Missing facts do not match; questNotStarted requires
+both arrays, so absent knowledge never asserts a negative world fact. Flag
+values compare strictly; an omitted comparison means true, not truthy.
+Minds consult only the entity population, never other gameplay authorities.
+
+`mind.transitioned` is an ordinary frozen post-commit receipt
+`{ identity, kind, previous, state }`; initial entry has previous:null. The
+ordinary `entity.retired` subscription silently deletes that identity's cursor.
+Unknown, retired and non-population identities refuse with `minds.think` named.
+A kind without behavior or a saved state removed from edited behavior data also
+refuses instead of silently resetting or repeating an old action.
+
+The twenty-second saved authority, `minds`, stores only
+`{ states: [[identity, stateName], ...] }`. It restores fresh and silently after
+entities and before the final encounters binding; all earlier relative manifest
+orders remain unchanged. Supply `services.minds = { registry, events }` with the
+ordinary subscription bus. The coordinator binds the freshly restored entity
+authority, not an old population supplied by the game. Like hotbar, future
+subscriptions use that ordinary bus while restore publication stays silent.
+Swap restored world references together, as for the other authorities.
+Thinking touches one authority, so no transaction-coordinator enrollment.
+See [minds tests](tests/minds.test.js) and [whole-world tests](tests/savegame.test.js).
