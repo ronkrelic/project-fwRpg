@@ -99,25 +99,25 @@ export const DEFAULT_MANIFEST = freezeData({
     'pools', // Capture pending regen elapsed after expiry; snapshot does NOT tick regen.
     'stats', // Capture resulting bases and modifiers, never pre-expiry recipes.
     'talents', // Ownership/points accompany captured recipes; snapshot never syncs leveling.
-    'learned', // Fifth: capture talent provenance with its ledger, between complete choices.
+    'learned', // Capture talent provenance with its ledger, between complete choices.
     'items', // Independent ledger, including equipment capacity exemptions.
     'equipment', // References serials/recipes now captured by their authorities.
     'leveling', // XP metadata accompanies the already-grown saved stat bases.
     'slayer', // Independent task/streak snapshot; no reward authority is read.
     'quests', // Claim cursors accompany ledger/XP, only between whole operations.
     'trading', // Depletion accompanies the same saved player ledger.
-    'gathering', // Twelfth: capture remaining cooldowns beside ledger consumers, between complete harvests.
+    'gathering', // Capture remaining cooldowns beside ledger consumers, between complete harvests.
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
     'factions', // Independent explicit-change standings; late, before final lifecycle capture.
-    'character', // Fifteenth: inert identity capture; preserve expiry-first and encounters-last.
+    'character', // Inert identity capture; preserve expiry-first and encounters-last.
     // Conditions snapshot is PURE: keep expired-but-unsettled recipes alongside stats.
     // Late capture after identity does not change expiry-first authority ordering.
     'conditions', // Sixteenth: remaining time plus pending settlement; no hidden ticks.
     // Trophy cases have no linked recipe effects; retain the established encounters-last rule.
-    'achievements', // Seventeenth entry, after conditions in both orders; pure earned sets only.
+    'achievements', // After conditions in both orders; pure earned sets only.
     // Explicit membership is independent; follow achievements, preserving encounters-last.
     'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
-    // Nineteenth: pointers follow groups; keep the reserved encounters-last rule.
+    // Pointers follow groups; keep the reserved encounters-last rule.
     'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
@@ -151,7 +151,7 @@ export const DEFAULT_MANIFEST = freezeData({
     // Stage groups after achievements without changing any prior relative dependency.
     'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
     // Bind pointers only after items/learned and after achievements/groups.
-    'hotbar', // Nineteenth entry; encounters remains the final lifecycle binding.
+    'hotbar', // Encounters remains the final lifecycle binding.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
