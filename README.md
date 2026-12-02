@@ -64,7 +64,7 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 28 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 29 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
@@ -98,6 +98,7 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 - **groups** — Exclusive party/raid membership, explicit lifecycle and authored roles; leader is a role.
 - **targeting** — Volatile target intent and game-asserted directed sight, required for acquisition; deliberately unsaved.
 - **hotbar** — Ability/item pointers with free rebinding and referential integrity; bindings persist, selection does not.
+- **entities (entity registry)** — Game-authored births/exits, skeletal identities and kinds, durable population and serial continuation; no automatic spawning.
 - **summons** — Independent temporary runtime packages using existing authorities; deliberately unsaved.
 - **Fishing pattern** — Gathering data with rod gates, deterministic catches and atomic bait/catch/cooldown composition.
 - **Mail pattern** — Unique letter data and atomic banking packages between ordinary mailbox ledgers.
@@ -109,7 +110,6 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **Spawning** — Authored creation and lifecycle rules for world entities, with explicit game-owned placement and respawn policy.
 - **AI/NPC behavior** — Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed.
 - **Settlements** — Authored settlement state and lifecycle without duplicating inventory, groups or faction standings.
 - **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
@@ -146,10 +146,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has twenty entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty-one entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen and slayer makes twenty. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, and entities makes twenty-one. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -313,7 +313,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the twenty default authorities, with no durability adapter or new
+as one of the twenty-one default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -379,6 +379,35 @@ authority preserves live/completed-unclaimed task data and streak without
 replaying kills or paying rewards. Restore services are `slayer: {}`; the
 savegame coordinator supplies the staged events bus.
 
-The seven TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+The six TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
 for the implementation coverage index and [slayer tests](tests/slayer.test.js)
 for executable lifecycle and transaction contracts.
+
+## Entity registry (spawning)
+
+Instantiate `EntityRegistry({ events })` from `src/systems/entities.js` once per
+world. `spawn(kind)` always mints for game-authored plain JSON kinds (usually
+strings); no definition table or gameplay gate is consulted. It returns a new
+identity. `retire(identity)` removes it, refusing unknown identities with the
+operation name. Records are exactly `{identity, kind}`: variation is a kind,
+not a payload. The ordinary frozen `entity.spawned` and `entity.retired`
+receipts carry that skeletal record after the population changes.
+
+`lookup(identity)` returns the immutable record or null; `exists(identity)`,
+`count()` and `countsByKind()` read only the current population. Counts by kind
+are a plain-data array of `{kind, count}`, structurally grouping JSON kinds
+without coercing them into object keys. Nothing counts or retains the dead.
+
+The twenty-first default saved authority, `entities`, persists the population
+and the core serial generator's prefix/nextSerial, even for an empty world.
+Fresh restore is silent and runs first, before potential reference holders;
+all prior relative orders and encounters-last are preserved. Supply restore
+services `entities: {}`. As with item serials, the allocator never wraps and
+invalid non-JSON input is outside the data contract. Never share its generator
+with another authority or rewind a saved lineage's counter.
+
+This build deliberately adds no transaction enrollment, targeting/encounter/
+summons integration, minds, placement, respawn timer, payload or exit reason.
+Games author every birth and exit. Future systems can reference these identities
+without becoming a second existence authority. See [entity tests](tests/entities.test.js)
+and the [whole-world save contracts](tests/savegame.test.js).
