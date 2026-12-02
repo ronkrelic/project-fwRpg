@@ -1,5 +1,5 @@
 /**
- * Networking-era foundation proofs: real authorities behind the local host face.
+ * Consensus co-op proofs: separate complete worlds behind real IPv4 links.
  * Game callbacks author effects/order; the host never owns their truth. The toy
  * save uses only four EXISTING authority kinds, not a host/session adapter.
  * @module tests/hosts
@@ -29,7 +29,7 @@ const calendarConfig = { msPerDay: 1000, hoursPerDay: 10, minutesPerHour: 10,
   seasons: [{ key: 'spring', name: 'Spring', days: 4 }],
   phases: [{ key: 'day', name: 'Day', fromHour: 0, toHour: 10 }] };
 
-/** Build independent public services with no server and no ambient randomness. */
+/** Build independent public services with no shared authorities or ambient randomness. */
 function world(seed = 7) {
   const events = new EventBus(); const registry = new DefinitionRegistry();
   registerStat(registry, { key: 'power', name: 'Power', base: 1, integer: true });
@@ -110,14 +110,14 @@ async function until(predicate, step = () => {}) {
  */
 async function mesh(t, count, policy = {}) {
   const ids = Array.from({ length: count }, (_, i) => 'peer-' + i);
-  const ps = ids.map(id => peer(id, [...ids].reverse(), policy));
+  const ps = ids.map((id, i) => peer(id, [...ids].reverse(), { ...policy, seed: policy.seeds?.[i] ?? policy.seed }));
   const server = createServer((req, res) => { res.writeHead(400); res.end(); });
-  const sockets = new Set(), connections = [], received = [], errors = [];
+  const sockets = new Set(), connections = [], received = [], arrivals = [], errors = [];
   server.on('connection', s => { sockets.add(s); s.on('close', () => sockets.delete(s)); });
   function adapter(c, from, to) {
     const seam = jsonTransport(c);
-    return { send(m) { received.push({ from, to, m }); seam.send(m); },
-      onReceive(fn) { return seam.onReceive(m => { try { fn(m); } catch (e) { errors.push(e); } }); } };
+    return { send(m) { received.push({ from, to, m }); seam.send(policy.packet ? policy.packet(from, to, m) : m); },
+      onReceive(fn) { return seam.onReceive(m => { arrivals.push({ from: to, to: from, m }); try { fn(m); } catch (e) { errors.push(e); } }); } };
   }
   const detach = attachWebSocketServer(server, (c, req) => {
     connections.push(c);
@@ -150,7 +150,7 @@ async function mesh(t, count, policy = {}) {
     return receipts;
   }
   await ready();
-  return { ps, ids, ready, advance, received, errors, connections,
+  return { ps, ids, ready, advance, received, arrivals, errors, connections,
     async join() {
       const next = 'peer-' + ps.length;
       const ticket = ps[0].host.membership([...ps.filter(p => !p.host.status().ended).map(p => p.id), next]);
@@ -186,6 +186,7 @@ for (const count of [2, 3, 4]) test('ConsensusHost: ' + count + ' complete world
     for (const p of f.ps) assert.deepEqual(p.w.order.filter(Number.isInteger), Array.from({ length: round }, () => Array.from({ length: count }, (_, i) => i + 1)).flat());
   }
   assert.ok(f.received.some(x => x.m.kind === 'seen'));
+  assert.ok(f.received.some(x => x.m.kind === 'value' && typeof x.m.data?.fingerprint === 'string'));
   assert.equal(f.ps[0].w.clock.now(), 20);
   assert.equal(f.ps[0].w.calendar.now(f.ps[0].w.clock).hour, 0);
 });
@@ -195,6 +196,18 @@ test('ConsensusHost: same seed and wishes, opposite network arrival order, ident
   for (let n = 1; n <= 3; n++) {
     for (const f of [a, b]) for (const [i, p] of f.ps.entries()) {
       p.host.submit({ operation: 'roll' }); p.host.submit({ operation: 'xp', amount: i + 1 });
+    }
+    // Seal one sender at a time and observe delivery on EVERY real remote socket
+    // before the next sender. This proves opposite arrival order, not just an
+    // optimistic assumption about OS scheduling when several sockets are ready.
+    for (const [f, order] of [[a, [0, 1, 2]], [b, [2, 1, 0]]]) {
+      const start = f.arrivals.length;
+      for (const i of order) {
+        f.ps[i].host.tick(10);
+        await until(() => f.arrivals.slice(start).filter(x => x.from === i && x.m.kind === 'value' && Array.isArray(x.m.data?.wishes)).length === 2);
+      }
+      const seenByZero = f.arrivals.slice(start).filter(x => x.to === 0 && x.m.kind === 'value' && Array.isArray(x.m.data?.wishes)).map(x => x.from);
+      assert.deepEqual(seenByZero, order.filter(i => i !== 0));
     }
     await a.advance(n); await b.advance(n, b.ps, true);
   }
@@ -287,4 +300,62 @@ test('ConsensusHost: save round trip contains only authorities, never peer or lo
   assert.equal(fingerprint({ z: 1, a: [2, 3] }), fingerprint({ a: [2, 3], z: 1 }));
   const src = await readFile(new URL('../src/hosts/consensus-host.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /from ['"]node:|setTimeout\(|setInterval\(|Math\.random\(|Date\.now\(/);
+});
+
+
+test('ConsensusHost: every seed contribution is exchanged through the public random API', async t => {
+  const f = await mesh(t, 3, { seeds: [1, 2, 4] });
+  for (const p of f.ps) assert.equal(p.w.random.snapshot(), 7);
+  for (const p of f.ps) p.host.submit({ operation: 'roll' });
+  await f.advance(1); equalWorlds(f.ps);
+});
+
+test('ConsensusHost: transient two-peer disagreement rewinds and replays instead of declaring a winner', async t => {
+  const f = await mesh(t, 2, { threshold: 3 });
+  f.ps[1].w.stats.setBase('power', 55);
+  await f.advance(1); equalWorlds(f.ps);
+  for (const p of f.ps) { assert.equal(p.host.status().ended, null); assert.ok(p.host.status().desync); }
+});
+
+test('ConsensusHost: a different authored threshold drops on the first confirmed minority fault', async t => {
+  const f = await mesh(t, 3, { threshold: 1 }); f.ps[2].liar = true;
+  await f.advance(1); assert.match(f.ps[2].host.status().ended, /Dropped/);
+  const survivors = f.ps.slice(0, 2); await f.ready(survivors);
+  await f.advance(2, survivors); equalWorlds(survivors);
+});
+
+test('ConsensusHost: equivocation cannot inject a wish other peers did not see processed', async t => {
+  const f = await mesh(t, 3, { packet(from, to, m) {
+    if (from !== 2 || to !== 0 || m.kind !== 'value' || !Array.isArray(m.data?.wishes)) return m;
+    const changed = structuredClone(m); changed.data.wishes.push({ operation: 'xp', amount: 5 }); return changed;
+  } });
+  await f.advance(1);
+  for (const p of f.ps) {
+    assert.match(p.host.status().ended, /observation disagreement/);
+    assert.equal(p.host.status().agreedTick, 0); assert.equal(p.w.clock.now(), 0);
+    assert.equal(p.w.leveling.level, 1);
+  }
+});
+
+test('ConsensusHost: invalid wishes and deltas never cross the world boundary', async t => {
+  const f = await mesh(t, 2); const h = f.ps[0].host;
+  for (const bad of [null, [], {}, { operation: '' }, { operation: 'x', fn() {} }, { operation: 'x', n: NaN }]) assert.throws(() => h.submit(bad), TypeError);
+  let called = false;
+  assert.throws(() => h.submit({ get operation() { called = true; return 'xp'; } }), TypeError);
+  assert.equal(called, false);
+  for (const delta of [-1, NaN, Infinity, 0.5, '10']) assert.throws(() => h.tick(delta), RangeError);
+  for (const p of f.ps) assert.equal(p.w.clock.now(), 0);
+  h.submit({ operation: 'xp', amount: 2 }); await f.advance(1); equalWorlds(f.ps);
+});
+
+test('ConsensusHost: subscriptions rebind after fresh recovery and snapshots reject reentry', async t => {
+  const f = await mesh(t, 3); const p = f.ps[2]; let seen = 0; const guards = [];
+  const off = p.host.subscribe('savegame.saved', () => {
+    seen++;
+    try { p.host.submit({ operation: 'roll' }); } catch (error) { guards.push(error.message); }
+  });
+  p.host.snapshot(); assert.ok(guards.length); const before = seen;
+  p.w.stats.setBase('power', 999); await f.advance(1); equalWorlds(f.ps);
+  assert.ok(seen > before); const after = seen; off(); p.host.snapshot(); assert.equal(seen, after);
+  assert.ok(guards.every(message => /unavailable/.test(message)));
 });
