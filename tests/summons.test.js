@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { MindSystem } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
 import { SlayerSystem } from '../src/systems/slayer.js';
 import { QuestLog, registerQuest } from '../src/systems/quests.js';
@@ -370,14 +371,15 @@ function world(populate = true) {
   const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
-  const systems = { entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const minds = new MindSystem({ registry, entities, events });
+  const systems = { minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    entities: {}, slayer: {},
+    minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry },
@@ -420,7 +422,7 @@ test('summons no-persistence whole-save round trip preserves summoner conditions
     conditions: w.registry, abilities: w.registry, effects: w.registry, events: w.events, clock: w.clock });
   const old = make(a); old.call('hero', 'wolf'); assert.equal(old.count('hero'), 1);
   const saved = JSON.parse(JSON.stringify(a.coordinator.save()));
-  assert.equal(DEFAULT_MANIFEST.entries.length, 21); assert.equal(Object.hasOwn(saved, 'summons'), false);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 22); assert.equal(Object.hasOwn(saved, 'summons'), false);
   assert.equal(typeof old.snapshot, 'undefined'); assert.equal(typeof SummonSystem.restore, 'undefined');
   const b = world(false); const restored = b.coordinator.restore(saved, b.services);
   // SaveGame constructs peers, never reaches into unsaved external services.
