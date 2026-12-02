@@ -24,7 +24,7 @@ function quantity(value, minimum = 1) {
 function instanceSerial(serial) {
   assertKey(serial);
   const parts = /^([^:]+):([1-9][0-9]*)$/.exec(serial);
-  if (!parts || !Number.isSafeInteger(Number(parts[2]))) throw new Error('Invalid instance serial: ' + serial);
+  if (!parts || !Number.isSafeInteger(Number(parts[2])) || serial !== parts[1] + ':' + Number(parts[2])) throw new Error('Invalid instance serial: ' + serial);
   return { prefix: parts[1], number: Number(parts[2]) };
 }
 
@@ -321,11 +321,18 @@ export class InventoryLedger {
               importInstance: 'instance,type', changeCurrency: 'delta,name,type' };
             if (!command || !Object.hasOwn(shapes, command.type)
               || Object.keys(command).sort().join(',') !== shapes[command.type]) throw new TypeError('Invalid transaction command');
-            if (command.type === 'add') draft.add(command.item, command.count);
-            else if (command.type === 'remove') draft.remove(command.item, command.count);
-            else if (command.type === 'removeInstance') draft.removeInstance(command.serial);
-            else if (command.type === 'importInstance') draft.importInstance(command.instance);
-            else draft.changeCurrency(command.name, command.delta);
+            try {
+              if (command.type === 'add') draft.add(command.item, command.count);
+              else if (command.type === 'remove') draft.remove(command.item, command.count);
+              else if (command.type === 'removeInstance') draft.removeInstance(command.serial);
+              else if (command.type === 'importInstance') draft.importInstance(command.instance);
+              else draft.changeCurrency(command.name, command.delta);
+            } catch (cause) {
+              // Preserve the failing operation/key as well as the side. In
+              // particular, a generic quantity error must identify its counter.
+              const key = command.item ?? command.serial ?? command.name ?? command.instance?.serial;
+              throw new Error(command.type + ' ' + key + ': ' + cause.message, { cause });
+            }
           }
           // Slot totals, not only individual counts, must remain exactly representable.
           if (!Number.isSafeInteger(draft.usedCapacity)) throw new RangeError('Capacity arithmetic overflow');
