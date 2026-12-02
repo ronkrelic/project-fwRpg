@@ -155,7 +155,7 @@ export class GatheringSystem {
     return freezeData([...keys].map(key => this.#definition(key)));
   }
   /** Evaluate every live gate, remaining time and the ledger's whole-batch policy. */
-  #check(data, now) {
+  #check(data, now, checkInventory = true) {
     const unmet = []; const p = data.prerequisites ?? {};
     if (p.minLevel !== undefined) {
       if (!this.#leveling) throw new Error('Leveling service required by node');
@@ -186,8 +186,10 @@ export class GatheringSystem {
       if (!this.#items.isStackable(value.item)) throw new Error('Node requires stackable item: ' + value.item);
     }
     // Validation-only uses the very same ledger draft, not duplicate slot math.
-    try { this.#items.exchangeStack({ inputs: [], outputs: data.yields }, { validateOnly: true }); }
-    catch (error) { unmet.push({ type: 'exchange', reason: error.message }); }
+    if (checkInventory) {
+      try { this.#items.exchangeStack({ inputs: [], outputs: data.yields }, { validateOnly: true }); }
+      catch (error) { unmet.push({ type: 'exchange', reason: error.message }); }
+    }
     return freezeData({ key: data.key, available: unmet.length === 0, unmet, remainingMs });
   }
   /**
@@ -247,14 +249,14 @@ export class GatheringSystem {
     if (previousPlan !== undefined && !prior) throw new TypeError('Unknown gathering plan');
     // A disposable authority reuses every live prerequisite check; repeated
     // enrollment copies prior cooldowns rather than editing an earlier token.
-    const items = InventoryLedger.restore(this.#items.snapshot(), { registry: this.#registry,
-      events: { publish() { return []; } } });
-    const draft = new GatheringSystem({ registry: this.#registry, items,
+    const draft = new GatheringSystem({ registry: this.#registry, items: this.#items,
       events: this.#events, clock: this.#clock, leveling: this.#leveling,
       stats: this.#stats, talents: this.#talents, keys: this.#keys });
     draft.#harvests = new Map(prior?.harvests ?? this.#harvests);
     const data = draft.#definition(input.nodeKey); const timed = data.cooldownMs !== undefined;
-    const now = timed ? draft.#now() : null; const status = draft.#check(data, now);
+    // The paired ledger plan validates the FINAL inventory, including space freed
+    // by bait. A separate pre-cost capacity probe would falsely refuse full packs.
+    const now = timed ? draft.#now() : null; const status = draft.#check(data, now, false);
     if (!status.available) throw new Error('Unmet gathering requirements: ' + status.unmet.map(value => value.reason).join('; '));
     if (timed) draft.#harvests.set(data.key, now);
     const payload = freezeData({ key: data.key, yields: data.yields,
