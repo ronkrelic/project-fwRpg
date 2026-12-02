@@ -113,7 +113,7 @@ async function until(predicate) {
  * deployed identify callback must check authenticated ownership, not a query.
  * Cleanup owns raw TCP too, so any assertion failure cannot hang CI.
  */
-async function wire(t, { count = 2, view = () => true, topics = [] } = {}) {
+async function wire(t, { count = 2, view = () => true, topics = [], transport = {} } = {}) {
   const w = world(); w.host.stop();
   for (let i = 1; i < count; i++) w.actors.push(w.entities.spawn('scout'));
   w.host = new ServerHost(options(w, { view, topics }));
@@ -124,7 +124,7 @@ async function wire(t, { count = 2, view = () => true, topics = [] } = {}) {
     const slot = new URL(req.url, 'http://test').searchParams.get('slot');
     if (slot === null || !w.actors[Number(slot)]) return false;
     return { id: 'session-' + slot, character: w.actors[Number(slot)] };
-  }, transport: { closeTimeout: 50 } });
+  }, transport: { closeTimeout: 50, ...transport } });
   t.after(async () => {
     w.host.stop();
     for (const c of clients) c.terminate();
@@ -326,4 +326,62 @@ test('ServerHost: missing authenticated identity and duplicate binding cannot ac
   assert.equal(f.w.host.session('session-0').connected, true);
   a.send(1); await until(() => f.w.arrivals.length === 1); f.w.host.tick(0);
   await until(() => a.applied.length === 1); assert.deepEqual(a.errors, []);
+});
+
+test('ServerHost: ordinary committed bus events reach subscribers and selected wire topics', async t => {
+  const f = await wire(t, { count: 1, topics: ['level.gained'] });
+  const a = await f.client(0), seen = [];
+  const off = f.w.host.subscribe('level.gained', e => seen.push(e.level));
+  a.send(1, 'xp', { amount: 5 }); await until(() => f.w.arrivals.length === 1); f.w.host.tick(0);
+  await until(() => a.applied.length === 2);
+  assert.deepEqual(seen, [2]); assert.equal(a.applied[0].topic, 'level.gained');
+  assert.equal(a.applied[0].payload.level, 2); assert.equal(a.applied[1].n, 1);
+  assert.deepEqual(a.errors, []); off();
+});
+
+test('ServerHost: authored interest callbacks cannot reenter mutation snapshot or lifecycle', async t => {
+  let f, checked = 0;
+  f = await wire(t, { count: 1, view: () => {
+    checked++;
+    assert.throws(() => f.w.host.submit({ operation: 'echo', n: 'bad' }), /validation or snapshot/);
+    assert.throws(() => f.w.host.tick(0), /validation or snapshot/);
+    assert.throws(() => f.w.host.snapshot(), /idle/);
+    assert.throws(() => f.w.host.stop(), /idle/);
+    assert.throws(() => f.w.host.publish({}), /unavailable/);
+    return true;
+  } });
+  const a = await f.client(0);
+  a.send(1); await until(() => f.w.arrivals.length === 1); assert.equal(f.w.host.tick(0), 1);
+  await until(() => a.applied.length === 1);
+  assert.equal(checked, 2); assert.deepEqual(f.w.order, [1]); assert.deepEqual(a.errors, []);
+});
+
+test('ServerHost: real outbound replication failure closes only the failed session', async t => {
+  const f = await wire(t, { transport: { maxSize: 1024 },
+    view: (record, binding) => record.character === binding.character });
+  const a = await f.client(0), b = await f.client(1); let closed;
+  a.c.on('close', e => { closed = e; });
+  assert.doesNotThrow(() => f.w.host.publish({ character: f.w.actors[0], detail: 'x'.repeat(2048) }));
+  await until(() => closed && f.w.host.session('session-0')?.connected === false);
+  assert.equal(closed.code, 1011); assert.equal(f.w.host.session('session-0').reason, 'unclean');
+  assert.equal(f.w.host.session('session-1').connected, true);
+  assert.equal(a.messages.length, 1); assert.equal(b.messages.length, 1);
+  b.send(1, 'xp', { amount: 5 }); await until(() => f.w.arrivals.length === 1); f.w.host.tick(0);
+  await until(() => b.applied.length === 1);
+  assert.equal(f.w.leveling.level, 2); assert.deepEqual(b.errors, []);
+  assert.ok(f.w.entities.exists(f.w.actors[0]));
+});
+
+test('ServerHost: clean stop preserves accepted FIFO for explicit drain and a final save', async t => {
+  const f = await wire(t, { count: 1 }); const a = await f.client(0); let closed;
+  a.c.on('close', e => { closed = e; });
+  a.send(1, 'xp', { amount: 5 }); await until(() => f.w.arrivals.length === 1);
+  assert.equal(f.w.host.stop(), true); await until(() => closed);
+  assert.equal(closed.code, 1001);
+  assert.equal(f.w.leveling.level, 1); assert.equal(f.w.host.tick(100), 1);
+  assert.equal(f.w.leveling.level, 2); assert.equal(f.w.host.tick(0), 0);
+  assert.equal(f.w.clock.now(), 100); assert.deepEqual(f.w.order, [1]);
+  assert.deepEqual(Object.keys(f.w.host.snapshot()), ['entities', 'stats', 'leveling', 'minds']);
+  assert.equal(a.applied.length, 0);
+  assert.throws(() => f.w.host.submit({ operation: 'echo' }), /stopped/);
 });
