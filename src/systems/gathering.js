@@ -36,6 +36,7 @@
  * @module systems/gathering
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
+import { assertTransactionWritable } from '../core/transactions.js';
 import { InventoryLedger } from './items.js';
 import { LevelState } from './leveling.js';
 import { StatBlock } from './stats.js';
@@ -111,6 +112,7 @@ export function registerNode(registry, data) {
 export class GatheringSystem {
   #registry; #items; #events; #clock; #leveling; #stats; #talents; #keys;
   #harvests = new Map(); #busy = false;
+  #plans = new WeakMap();
   /**
    * Bind services without changing any linked authority or subscribing to events.
    * @param {object} options Registry/items/events, optional clock/leveling/stats/talents/keys.
@@ -204,6 +206,7 @@ export class GatheringSystem {
    * @throws {Error} Invalid wiring/data, unmet requirements, capacity or reentry; no partial grant/cooldown.
    */
   harvest(nodeKey) {
+    assertTransactionWritable(this);
     if (this.#busy) throw new Error('Gathering operation already in progress');
     const data = this.#definition(nodeKey); const timed = data.cooldownMs !== undefined;
     const now = timed ? this.#now() : null; const status = this.#check(data, now);
@@ -224,6 +227,63 @@ export class GatheringSystem {
       return payload;
     } finally { this.#busy = false; }
   }
+  /**
+   * Plan the gathering half of a compound harvest without touching live state.
+   * Owner ruling: gathering is the first gameplay system enrolled for a cast,
+   * because its cooldown commit and the ledger commit are ONE act. The ledger
+   * remains sole owner of yields: enroll its add commands for these exact authored
+   * yields alongside any game-owned costs in the SAME runTransaction call.
+   * Hand-editors: this low-level half is not a standalone replacement for harvest.
+   * It owns only cooldowns and the ordinary receipt, never an inventory draft.
+   * @param {object} request {nodeKey}; no bait fields enter the node schema.
+   * @param {object} previousPlan Optional earlier token for this authority.
+   * @returns {object} Frozen opaque cumulative cooldown plan.
+   * @throws {Error} Invalid request, gate, cooldown, capacity, or foreign token.
+   */
+  planTransaction(request, previousPlan) {
+    if (this.#busy) throw new Error('Gathering operation already in progress');
+    const input = copyData(request); fields(input, ['nodeKey']);
+    const prior = previousPlan === undefined ? null : this.#plans.get(previousPlan);
+    if (previousPlan !== undefined && !prior) throw new TypeError('Unknown gathering plan');
+    // A disposable authority reuses every live prerequisite check; repeated
+    // enrollment copies prior cooldowns rather than editing an earlier token.
+    const items = InventoryLedger.restore(this.#items.snapshot(), { registry: this.#registry,
+      events: { publish() { return []; } } });
+    const draft = new GatheringSystem({ registry: this.#registry, items,
+      events: this.#events, clock: this.#clock, leveling: this.#leveling,
+      stats: this.#stats, talents: this.#talents, keys: this.#keys });
+    draft.#harvests = new Map(prior?.harvests ?? this.#harvests);
+    const data = draft.#definition(input.nodeKey); const timed = data.cooldownMs !== undefined;
+    const now = timed ? draft.#now() : null; const status = draft.#check(data, now);
+    if (!status.available) throw new Error('Unmet gathering requirements: ' + status.unmet.map(value => value.reason).join('; '));
+    if (timed) draft.#harvests.set(data.key, now);
+    const payload = freezeData({ key: data.key, yields: data.yields,
+      cooldownExpiresAt: timed ? deadline(now, data.cooldownMs) : null });
+    const token = Object.freeze({});
+    this.#plans.set(token, { harvests: draft.#harvests, payload });
+    return token;
+  }
+
+  /**
+   * Install only validated cooldown state; every refusal belongs in planning.
+   * @param {object} plan Immediate opaque token. @returns {void} No events.
+   * @throws {Error} Only a programmer bug (unknown token); never compensate.
+   */
+  installTransaction(plan) {
+    this.#harvests = this.#plans.get(plan).harvests;
+  }
+
+  /**
+   * Publish the normal frozen receipt after ALL enrolled state is installed.
+   * Hand-editors: the coordinator guards harvest through the last publication;
+   * observers may read the final cooldown and ledger but must not mutate peers.
+   * @param {object} plan Immediate opaque token. @returns {void} No new tx event.
+   * @throws {Error} Only a broken token or event-service contract.
+   */
+  publishTransaction(plan) {
+    this.#events.publish('gathering.gathered', this.#plans.get(plan).payload);
+  }
+
   /**
    * Save positive remaining cooldowns, exactly like abilities.snapshot().
    * @returns {object} Detached unversioned {cooldowns:[[key,remaining],...]}.
