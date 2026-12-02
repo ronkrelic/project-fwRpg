@@ -28,12 +28,13 @@ import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
+import { GroupSystem } from '../src/systems/groups.js';
 import { AchievementSystem } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
 import { CraftingSystem, registerRecipe } from '../src/systems/crafting.js';
 
-/** Build the real seventeen-authority graph plus its independent enemy actor.
+/** Build the real eighteen-authority graph plus its independent enemy actor.
  * Kept local to match mail's save proof; no production fixture API is needed.
  */
 function saveWorld() {
@@ -109,13 +110,16 @@ function saveWorld() {
   const conditions = new ConditionSystem({ registry, stats, pools, self: 'hero', clock, events, tickMs: 10 });
   // The seventeenth default authority is empty in this pattern-specific fixture.
   const achievements = new AchievementSystem({ registry, events });
-  const systems = { achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Groups is the eighteenth default authority; this existing fixture keeps it empty.
+  const groups = new GroupSystem({ events });
+  const systems = { groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    groups: {},
     achievements: { registry },
     conditions: { registry, clock },
     character: { races: registry, classes: registry },
@@ -299,7 +303,7 @@ test('durability: worn and broken instances round-trip beside the complete save 
   w.items.add('potion', 2);
   const coordinator = new SaveGame({ manifest: w.authored, events: w.events });
   const saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
   assert.equal(DEFAULT_MANIFEST.entries.some(entry => /durability|repair/.test(entry.key)), false);
   const restored = coordinator.restore(saved, w.services);
   assert.notEqual(restored.items, w.items); assert.notEqual(restored.stats, w.stats);
