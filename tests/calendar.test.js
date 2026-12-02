@@ -154,7 +154,7 @@ test('calendar pure reads are frozen detached and independent between two worlds
   a.seasons[0].days = 100; a.phases[0].key = 'changed'; a.msPerDay = 1;
   assert.deepEqual(fast.now(clock), first); assert.equal(Object.isFrozen(a), false);
   assert.equal(fast.snapshot, undefined); assert.equal(Calendar.restore, undefined);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
 });
 
 test('calendar converters round-trip milliseconds including minute remainders', () => {
