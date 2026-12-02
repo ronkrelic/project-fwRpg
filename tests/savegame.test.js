@@ -27,6 +27,7 @@ import { Vendor, registerVendor } from '../src/systems/trading.js';
 import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
+import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
 /** Make a key-based pair fixture; state lives in the adapter, never the coordinator. */
@@ -37,7 +38,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all fifteen stateful systems and a second actor with the SAME authored data. */
+/** Build all sixteen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -104,13 +105,19 @@ function world(populate = true) {
   // An untimed grant never runs during restore; only this node's cooldown is saved.
   registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
   const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
-  const systems = { character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Orthogonal modifiers keep the established combat assertions unchanged.
+  registerCondition(registry, { key: 'ache', name: 'Ache', duration: { rounds: 3 }, stacking: 'stack', maxStacks: 3, effects: { statModifiers: [{ stat: 'heritage', value: 1 }] } });
+  registerCondition(registry, { key: 'glow', name: 'Glow', duration: { ms: 60 }, effects: { statModifiers: [{ stat: 'heritage', value: 2 }] } });
+  registerCondition(registry, { key: 'oath', name: 'Oath', effects: { statModifiers: [{ stat: 'heritage', value: 3 }] } });
+  const conditions = new ConditionSystem({ registry, stats, pools, self: 'hero', clock, events, tickMs: 10 });
+  const systems = { conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    conditions: { registry, clock },
     character: { races: registry, classes: registry },
     gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
@@ -122,6 +129,8 @@ function world(populate = true) {
   };
   if (populate) {
     // Consume the same yield later to preserve the established fight/stock assertions.
+    conditions.apply('ache'); conditions.apply('ache'); conditions.advanceRounds(1);
+    conditions.apply('glow'); conditions.apply('oath');
     gathering.harvest('spring'); items.remove('potion', 1);
     factions.changeRep('guild', 65, 'story service');
     items.add('potion', 2); items.setCurrency('gold', 100);
@@ -196,8 +205,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all fifteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
+test('default data excludes transient services and documents all sixteen fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -205,7 +214,7 @@ test('default data excludes transient services and documents all fifteen fresh p
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   // Factions is late and independent; retain the encounter author's final binding.
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-3), 'factions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-4), 'factions');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-2), 'factions');
   assert.ok(Object.isFrozen(DEFAULT_MANIFEST.restoreOrder));
   const c = world(); const only = Object.fromEntries(DEFAULT_MANIFEST.entries.map(e => [e.key, c[e.key]]));
@@ -380,4 +389,27 @@ test('full fifteen-entry save restores character first and binds live identity g
   // Old receiving identity is not accidentally wired into either fresh service.
   assert.equal(b.learned.available().find(row => row.key === 'focus').available, false);
   assert.throws(() => r.character.reclass('commoner'), /permanent/);
+});
+/** Remaining milliseconds rebase while inert condition restore never duplicates stats. */
+test('full save carries stacked rounds, rebased clock and indefinite conditions without replay', () => {
+  const a = world(); const b = world(false); b.clock.advance(8000);
+  const save = a.coordinator.save(); const seen = [];
+  b.events.subscribe('condition.applied', p => seen.push(p));
+  b.events.subscribe('stat.changed', p => seen.push(p));
+  assert.equal(save.conditions.entries.length, 3);
+  assert.deepEqual(save.conditions.entries.map(e => e.remaining), [{ rounds: 2 }, { ms: 55 }, null]);
+  const r = b.coordinator.restore(save, b.services);
+  assert.deepEqual(r.conditions.snapshot(), save.conditions);
+  assert.equal(r.conditions.detail('ache').stacks, 2);
+  assert.equal(r.stats.get('heritage'), 10);
+  assert.equal(r.stats.snapshot().modifiers.filter(m => m.source.startsWith('condition:')).length, 3);
+  assert.deepEqual(seen, []);
+  b.clock.advance(54); assert.deepEqual(r.conditions.remaining('glow'), { ms: 1 });
+  b.clock.advance(1); assert.equal(r.conditions.has('glow'), false);
+  // Pure reads did not uninstall; explicit settlement must use the restored block.
+  assert.equal(r.stats.get('heritage'), 10); r.conditions.settle();
+  assert.equal(r.stats.get('heritage'), 8); assert.equal(b.stats.get('heritage'), 0);
+  r.conditions.advanceRounds(2); assert.equal(r.stats.get('heritage'), 6);
+  assert.equal(r.conditions.has('oath'), true); r.conditions.remove('oath', 'cure');
+  assert.equal(r.stats.get('heritage'), 3);
 });
