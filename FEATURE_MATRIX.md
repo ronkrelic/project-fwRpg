@@ -1,0 +1,48 @@
+# Feature matrix
+
+Coverage is headless framework capability, not a rendered game or promised API.
+The repository had no feature-matrix file at the build baseline; this index uses
+Done/Todo labels matching the README. Patterns are composition, not extra systems.
+
+| Capability | Status | Authority / coverage |
+| --- | --- | --- |
+| Slayer tasks | Done | [SlayerSystem](src/systems/slayer.js): authored assignments, thin matching kills, completed-unclaimed status, claim/cancel, streak, transaction participation, twenty-entry save manifest; [tests](tests/slayer.test.js) and [whole graph](tests/savegame.test.js). |
+| items | Done | Item definitions, stack counts, unique serials, currencies and capacity in one inventory ledger. |
+| stats | Done | Authoritative base values and modifier recipes, with computed values derived on read. |
+| equipment | Done | Slot assignments linking ledger instances to stat effects; worn gear is capacity-free. |
+| leveling | Done | XP, authored level thresholds and ordered growth of stat bases. |
+| abilities | Done | Authored abilities and effects, timed lifetimes, cooldowns and preflighted pool costs. |
+| pools | Done | Current resources, explicit damage/healing, regeneration and payment against stat-derived maxima. |
+| combat | Done | Stateless d20 attack and saving-throw resolution over injected stats, pools and randomness. |
+| quests | Done | Explicit objective progression, stage transitions and deferred ordered reward claims. |
+| dialogue | Done | Per-character conversations with live conditions, ordered effects and persistent story flags. |
+| trading | Done | Authored vendor prices, buying/selling and persistent finite stock. |
+| encounters | Done | Initiative, turn order and encounter lifecycle without duplicating combat or health. |
+| savegame | Done | Ordered snapshot composition and fresh-authority restore through an editable manifest. |
+| talents | Done | Authored choices, points and prerequisites, with effects owned by stats. |
+| crafting | Done | Stateless stack exchanges through authored recipes and live prerequisite gates. |
+| factions | Done | Explicit reputation changes and standings, with ranks derived from authored thresholds. |
+| learned | Done | Permanent per-character ability knowledge with authored learning gates. |
+| gathering | Done | Authored stack yields, live prerequisites and explicit remaining-cooldown state. |
+| character | Done | Permanent name, race and class identity with flat stat packages. |
+| conditions | Done | Per-character affliction/blessing lifetimes and stacks, with explicit settlement and round advancement. |
+| calendar | Done | Stateless authored day, season and phase interpretation of the injected clock. |
+| consumption | Done | Stateless item consumption applying authored pool and condition packages. |
+| banking | Done | Atomic cross-ledger transfers; vaults and guild banks are ordinary game-owned ledgers. |
+| achievements | Done | Authored catalogs and permanent per-character earned trophy cases, not progress counters. |
+| groups | Done | Exclusive party/raid membership, explicit lifecycle and authored roles; leader is a role. |
+| targeting | Done | Volatile target intent and game-asserted directed sight, required for acquisition; deliberately unsaved. |
+| hotbar | Done | Ability/item pointers with free rebinding and referential integrity; bindings persist, selection does not. |
+| summons | Done | Independent temporary runtime packages using existing authorities; deliberately unsaved. |
+| Fishing pattern | Done | Gathering data with rod gates, deterministic catches and atomic bait/catch/cooldown composition. |
+| Mail pattern | Done | Unique letter data and atomic banking packages between ordinary mailbox ledgers. |
+| Durability pattern | Done | Game-authored instance wear, action gates and free or atomic material-cost repair without replacing serials. |
+| Cooking-as-crafting-data pattern | Done | Ordinary recipes produce edible stacks consumed through authored packages. |
+| Core transaction coordinator | Done | Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state. |
+| Spawning | Todo | Authored creation and lifecycle rules for world entities, with explicit game-owned placement and respawn policy. |
+| AI/NPC behavior | Todo | Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed. |
+| Settlements | Todo | Authored settlement state and lifecycle without duplicating inventory, groups or faction standings. |
+| Mounts | Todo | Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game. |
+| Battle pets | Todo | Persistent companion ownership and progression, distinct from deliberately unsaved summons. |
+| NPC player-level scaling | Todo | Authored rules deriving NPC stat packages from player level without a second stat authority. |
+| World interaction dispatcher | Todo | Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks. |
