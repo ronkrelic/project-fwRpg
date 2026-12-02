@@ -29,6 +29,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
+import { HotbarSystem } from '../src/systems/hotbar.js';
 import { AchievementSystem } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -114,13 +115,16 @@ function saveWorld() {
   const achievements = new AchievementSystem({ registry, events });
   // Groups is the eighteenth default authority; this existing fixture keeps it empty.
   const groups = new GroupSystem({ events });
-  const systems = { groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
+  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const systems = { hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry },
     conditions: { registry, clock },
