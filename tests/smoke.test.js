@@ -32,17 +32,22 @@ import { TalentSystem, registerTalent, DEFAULT_POINTS_BY_LEVEL } from '../src/sy
 import { CraftingSystem, registerRecipe } from '../src/systems/crafting.js';
 // Reputation owns numbers; ranks remain frozen authored data consulted on read.
 import { FactionSystem, registerFaction, DEFAULT_RANKS } from '../src/systems/factions.js';
+// Knowledge is the thirteenth saved authority, separate from ability execution.
+import { LearnedSystem, registerLearningGate } from '../src/systems/learned.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
-  // Combat and crafting are stateless; factions is the twelfth persisted authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 12);
+  // Combat and crafting are stateless; learned abilities is the thirteenth persisted authority.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 13);
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
+  assert.ok(DEFAULT_MANIFEST.entries.some(entry => entry.key === 'learned' && entry.type === 'LearnedSystem'));
+  assert.equal(DEFAULT_MANIFEST.saveOrder[4], 'learned');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder[5], 'learned');
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
   assert.ok(Object.isFrozen(DEFAULT_POINTS_BY_LEVEL));
   assert.ok(Object.isFrozen(DEFAULT_RANKS.default[0]));
