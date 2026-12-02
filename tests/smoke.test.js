@@ -58,8 +58,8 @@ test('every public core and gameplay export remains importable', () => {
     registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass, ConditionSystem, registerCondition, Calendar, toCalendarTime, fromCalendarTime, ConsumptionSystem, registerConsumable, SummonSystem, registerSummon, BankingSystem, InventoryLedger.transact, InventoryLedger.prototype.importInstance]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
-  // Combat, crafting, calendar and consumption stay stateless; achievements is the seventeenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
+  // Combat, crafting, calendar and consumption stay stateless; groups is the eighteenth saved authority.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'character');
   assert.equal(DEFAULT_MANIFEST.saveOrder[13], 'character');
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
@@ -73,8 +73,8 @@ test('default save manifest is plain authored ordering data', () => {
   assert.equal(DEFAULT_MANIFEST.saveOrder[14], 'conditions');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'conditions' && e.type === 'ConditionSystem'));
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-2), 'achievements');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-2), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-3), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-3), 'achievements');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'achievements' && e.type === 'AchievementSystem'));
   assert.equal(typeof AchievementSystem, 'function'); assert.equal(typeof registerAchievement, 'function');
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
