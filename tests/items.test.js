@@ -244,3 +244,99 @@ test('malformed persisted exemption owners and serials reject atomically', () =>
     unchanged(c, () => InventoryLedger.restore({ ...c.ledger.snapshot(), exemptions }, c));
   }
 });
+
+
+/** Owner-authorized payload replacement proofs; original ledger tests stay intact.
+ * Updating data must not become a second identity or inventory authority.
+ */
+test('instance data update replaces wholesale with isolated deeply frozen records', () => {
+  const w = setup(); const first = w.ledger.create('sword', { old: true });
+  const other = w.ledger.create('sword', { inscription: 'untouched' });
+  const beforeIdentity = w.ids.snapshot(); const slots = w.ledger.usedCapacity;
+  const data = { serial: 'only payload', key: 'also payload', nested: { read: true }, labels: ['new'] };
+  const updated = w.ledger.updateInstanceData(first.serial, data);
+  data.nested.read = false; data.labels.push('outside');
+  assert.deepEqual(updated, { key: first.key, serial: first.serial,
+    data: { serial: 'only payload', key: 'also payload', nested: { read: true }, labels: ['new'] } });
+  assert.equal(updated.data.old, undefined); // Replacement, not an implicit merge.
+  assert.ok(Object.isFrozen(updated)); assert.ok(Object.isFrozen(updated.data));
+  assert.ok(Object.isFrozen(updated.data.nested)); assert.ok(Object.isFrozen(updated.data.labels));
+  assert.throws(() => { updated.data.nested.read = false; }, TypeError);
+  assert.equal(w.ledger.getInstance(first.serial), updated);
+  assert.deepEqual(w.ledger.list().instances, [updated, other]);
+  assert.equal(w.ledger.getInstance(other.serial), other);
+  assert.deepEqual(first.data, { old: true }); // Retained immutable views stay old.
+  assert.deepEqual(w.ids.snapshot(), beforeIdentity); assert.equal(w.ledger.usedCapacity, slots);
+});
+
+test('instance data update rejects unknown and foreign-held serials without changes', () => {
+  const w = setup(); const seen = [];
+  w.events.subscribe('item.updated', payload => seen.push(payload));
+  const before = w.ledger.snapshot();
+  assert.throws(() => w.ledger.updateInstanceData('absent:27', {}), /Unknown instance: absent:27/);
+  assert.throws(() => w.ledger.updateInstanceData('', {}), TypeError);
+  // Existence in another ledger grants no edit authority here.
+  const elsewhere = new InventoryLedger({ registry: w.registry, events: w.events,
+    ids: new SerialIdGenerator('elsewhere') });
+  const remote = elsewhere.create('sword', { owner: 'elsewhere' });
+  assert.throws(() => w.ledger.updateInstanceData(remote.serial, {}), /Unknown instance: elsewhere:1/);
+  assert.deepEqual(w.ledger.snapshot(), before); assert.deepEqual(seen, []);
+  assert.deepEqual(elsewhere.getInstance(remote.serial), remote);
+});
+
+test('instance data update matches mint validation and rejects before notification', () => {
+  const w = setup(); const item = w.ledger.create('sword'); const seen = [];
+  w.events.subscribe('item.updated', payload => seen.push(payload));
+  const cycle = {}; cycle.self = cycle;
+  const getter = Object.defineProperty({}, 'bad', { enumerable: true,
+    get() { assert.fail('Validation must not invoke accessors'); } });
+  const invalid = [null, [], 'text', 4, true, undefined, { bad: undefined },
+    { bad: NaN }, { bad: Infinity }, { bad: () => {} }, { bad: 1n },
+    { bad: Symbol('bad') }, { [Symbol('key')]: 1 }, new Date(0), cycle, getter,
+    { sparse: new Array(2) }, Object.defineProperty({}, 'hidden', { value: 1 })];
+  const before = w.ledger.snapshot();
+  for (const data of invalid) {
+    assert.throws(() => w.ledger.updateInstanceData(item.serial, data), TypeError);
+    assert.deepEqual(w.ledger.snapshot(), before); assert.deepEqual(seen, []);
+  }
+  // Empty and null-prototype plain objects are valid, just as on mint.
+  assert.deepEqual(w.ledger.updateInstanceData(item.serial, Object.create(null)).data, {});
+  assert.deepEqual(w.ledger.updateInstanceData(item.serial, {}).data, {});
+});
+
+test('instance data update publishes synchronous frozen item.updated after commit', () => {
+  const w = setup(); const item = w.ledger.create('sword'); const observed = [];
+  w.events.subscribe('item.updated', payload => {
+    observed.push(payload);
+    assert.deepEqual(w.ledger.getInstance(item.serial), payload);
+    assert.ok(Object.isFrozen(payload)); assert.ok(Object.isFrozen(payload.data));
+    assert.ok(Object.isFrozen(payload.data.inscription));
+    assert.throws(() => { payload.data.inscription.text = 'tampered'; }, TypeError);
+  });
+  const result = w.ledger.updateInstanceData(item.serial, { inscription: { text: 'Remember' } });
+  assert.deepEqual(observed, [{ key: 'sword', serial: item.serial,
+    data: { inscription: { text: 'Remember' } } }]);
+  assert.deepEqual(result, observed[0]);
+});
+
+test('instance data update is not undone by a throwing observer', () => {
+  const w = setup(); const item = w.ledger.create('sword'); let later = 0;
+  w.events.subscribe('item.updated', () => { throw new Error('Observer failure'); });
+  w.events.subscribe('item.updated', () => { later += 1; });
+  // EventBus catches listener exceptions; the ledger has already committed.
+  const updated = w.ledger.updateInstanceData(item.serial, { read: true });
+  assert.equal(later, 1); assert.equal(w.ledger.getInstance(item.serial), updated);
+  assert.deepEqual(updated.data, { read: true });
+});
+
+test('instance data update snapshots and restores without special persistence machinery', () => {
+  const w = setup(); const item = w.ledger.create('sword', { old: true });
+  const updated = w.ledger.updateInstanceData(item.serial, { inscription: { text: 'New' } });
+  const saved = JSON.parse(JSON.stringify(w.ledger.snapshot()));
+  const restored = InventoryLedger.restore(saved, { registry: w.registry, events: new EventBus() });
+  assert.deepEqual(restored.getInstance(item.serial), updated);
+  assert.deepEqual(restored.snapshot(), w.ledger.snapshot());
+  assert.ok(Object.isFrozen(restored.getInstance(item.serial).data.inscription));
+  saved.instances[0].data.inscription.text = 'outside';
+  assert.equal(restored.getInstance(item.serial).data.inscription.text, 'New');
+});
