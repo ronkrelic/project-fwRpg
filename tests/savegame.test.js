@@ -29,6 +29,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
+import { HotbarSystem } from '../src/systems/hotbar.js';
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -119,13 +120,16 @@ function world(populate = true) {
   const achievements = new AchievementSystem({ registry, events, keys: achievementKeys });
   // Groups is the eighteenth default authority; this existing fixture keeps it empty.
   const groups = new GroupSystem({ events });
-  const systems = { groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
+  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const systems = { hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
@@ -221,7 +225,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
 });
 
 test('default data excludes transient services and documents all eighteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -351,7 +355,7 @@ test('full eighteen-entry save rebases gathering alongside abilities and binds o
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -453,7 +457,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   b.events.subscribe('achievement.earned', p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 18);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
