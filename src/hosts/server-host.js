@@ -35,7 +35,12 @@ export class ServerHost {
       this.#idle();
       this.#busy = true;
       try { return synchronous(snapshotRecords()); } finally { this.#busy = false; }
-    }, view, receiveWish: (wish, binding) => this.#submit(wish, binding) });
+    }, view: (record, binding, kind) => {
+      // Pure authored interest policy cannot reenter host mutation/lifecycle.
+      if (this.#busy) throw new Error('ServerHost policy reentry');
+      this.#busy = true;
+      try { return synchronous(view(record, binding, kind)); } finally { this.#busy = false; }
+    }, receiveWish: (wish, binding) => this.#submit(wish, binding) });
     // Explicit topics avoid a second ledger and accidental replication of save events.
     try {
       for (const topic of topics) this.#off.push(events.subscribe(topic, payload => this.publish({ topic, payload })));
@@ -104,9 +109,13 @@ export class ServerHost {
     const sequence = this.#sessions.publish(event);
     // A failed projection/send revokes a session; close only its actual socket.
     for (const [c, id] of this.#connections) {
-      if (!this.#sessions.lookup(id)?.connected) c.close(1011, 'Replication failed');
+      if (!this.#sessions.lookup(id)?.connected) this.#close(c, 1011, 'Replication failed');
     }
     return sequence;
+  }
+  /** A destroyed/overloaded socket must never turn shutdown into a world failure. */
+  #close(connection, code, reason) {
+    try { connection.close(code, reason); } catch { connection.terminate(); }
   }
   /**
    * @param {object} server Caller-owned HTTP server. @param {object} options
@@ -135,18 +144,22 @@ export class ServerHost {
         this.#sessions.join(identity.id, identity.character, {
           send: message => seam.send(message),
           onReceive: receive => seam.onReceive(input => {
+            let refusal;
             try {
               const receipt = receive(input);
-              if (!receipt.accepted) seam.send({ type: 'refusal', operation: receipt.operation });
+              if (!receipt.accepted) refusal = receipt.operation;
             } catch {
               // Refusals and policy exceptions are PRIVATE, never bus events.
               // Do not expose validator internals or trust claimed identity fields.
-              seam.send({ type: 'refusal', operation: typeof input?.operation === 'string' ? input.operation : '<invalid>' });
+              refusal = typeof input?.operation === 'string' ? input.operation : '<invalid>';
             }
+            // Sending is OUTSIDE validation catch: never retry a failed send.
+            if (refusal !== undefined) seam.send({ type: 'refusal', operation: refusal });
           })
         });
         this.#connections.set(connection, identity.id);
-      } catch { connection.close(1008, 'Session binding refused'); }
+        if (!this.#sessions.lookup(identity.id)?.connected) this.#close(connection, 1011, 'Snapshot failed');
+      } catch { this.#close(connection, 1008, 'Session binding refused'); }
     }, { ...transport, authorize: req => {
       if (this.#stopped) return false;
       const identity = synchronous(identify(req));
@@ -170,7 +183,7 @@ export class ServerHost {
     for (const off of this.#off) off(); this.#off.length = 0;
     for (const [connection, id] of this.#connections) {
       this.#sessions.disconnect(id, 'clean');
-      connection.close(code, reason);
+      this.#close(connection, code, reason);
     }
     this.#connections.clear();
     return true;
