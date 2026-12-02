@@ -574,4 +574,150 @@ currencyAtLeast, questActive/questCompleted/questNotStarted. Perception supplies
 `completedQuests` arrays. Missing facts do not match; questNotStarted requires
 both arrays, so absent knowledge never asserts a negative world fact. Flag
 values compare strictly; an omitted comparison means true, not truthy.
-Minds consult only the entity populat
+Minds consult only the entity population, never other gameplay authorities.
+
+`mind.transitioned` is an ordinary frozen post-commit receipt
+`{ identity, kind, previous, state }`; initial entry has previous:null. The
+ordinary `entity.retired` subscription silently deletes that identity's cursor.
+Unknown, retired and non-population identities refuse with `minds.think` named.
+A kind without behavior or a saved state removed from edited behavior data also
+refuses instead of silently resetting or repeating an old action.
+
+The twenty-second saved authority, `minds`, stores only
+`{ states: [[identity, stateName], ...] }`. It restores fresh and silently after
+entities and before the final encounters binding; all earlier relative manifest
+orders remain unchanged. Supply `services.minds = { registry, events }` with the
+ordinary subscription bus. The coordinator binds the freshly restored entity
+authority, not an old population supplied by the game. Like hotbar, future
+subscriptions use that ordinary bus while restore publication stays silent.
+Swap restored world references together, as for the other authorities.
+Thinking touches one authority, so no transaction-coordinator enrollment.
+See [minds tests](tests/minds.test.js) and [whole-world tests](tests/savegame.test.js).
+
+
+## Settlements
+
+Instantiate `SettlementSystem({ entities, events })` from
+[src/systems/settlements.js](src/systems/settlements.js). A settlement is not a
+population entity: `found({ name, kind, ...cargo })` mints its own durable
+identity and returns it. `update(identity, data)` replaces authored record data
+without changing identity, roster or catalog. `lookup(identity)` reads that record.
+`dissolve(identity)` removes all live state and emits one ordinary receipt,
+never retaining a tombstone or reusing a serial.
+
+`join(settlement, entity)` and `leave(settlement, entity)` own unweighted
+many-to-many belonging. Only live EntityRegistry identities may join; missing
+memberships refuse on leave. No ranks, roles, exclusivity or primary residence.
+`members(settlement)` and `settlements(entity)` read both directions;
+`count()` counts towns, `count(settlement)` counts its members, and
+`counts()` derives current settlement/membership-edge/service totals.
+Ordinary entity retirement silently removes memberships everywhere.
+
+`offer(settlement, { name, gate?, providers?, parameters? })` copies an
+immutable catalog entry; duplicate names refuse. Remove with
+`remove(settlement, name)` before reauthoring it. `gate` is an ANDed array
+of dialogue-dialect conditions. `services(settlement, facts)` uses the same
+plain fact maps/quest arrays as minds, hiding entries with unsatisfied gates.
+Provider references are names only, never dereferenced. Parameters and record
+cargo are opaque plain JSON: preserved in value, never interpreted or templated.
+Readers and receipts are frozen; snapshots are detached plain data.
+
+The twenty-third default saved authority restores after entities with fresh
+population links and an ordinary future-retirement subscription, silently.
+Allocator continuation survives even empty saves. No transaction enrollment or
+other gameplay system's state is involved. Contracts live in
+[settlement tests](tests/settlements.test.js) and the
+[whole-world save fixture](tests/savegame.test.js).
+
+## Mount bonds
+
+Import `MountSystem` from `src/systems/mounts.js` and construct it with
+`{ entities, events }`. A mount is a live population individual; the owner is
+opaque game-authored plain data, not a population lookup. `bond(owner, mount, cargo)`
+refuses an unknown or already-bonded mount. Any number of mounts may share an
+owner. `update(mount, cargo)` replaces cargo in place; no framework operation
+interprets trust, names or other cargo fields. `release(mount)` removes the whole
+bond without history, leaving the living mount free to bond again.
+
+`lookup(mount)` returns a frozen `{ owner, mount, cargo }` record or null;
+`ownerOf(mount)` returns its owner or null (use lookup to distinguish a null
+owner). `mounts(owner)` returns frozen bond records in bond order; `count()`
+counts all bonds and `count(owner)` counts that owner's stable. Owner comparison
+is structural plain-data equality without coercion. Inputs and snapshots are
+detached; authored cargo survives JSON save/restore verbatim.
+
+Ordinary frozen `mount.bonded`, `mount.released` and `mount.updated` receipts
+follow committed state. Update receipts contain `{ mount, previous, data }`;
+bond/release receipts contain the bond record. Retirement silently drops only
+the retired mount's bond. The twenty-fourth saved authority restores after
+entities with fresh population links and the ordinary subscription bridge.
+There is no riding state, motion/space, pet behavior, allocator, transaction
+enrollment or history here: battle pets are a separate authority.
+[Contract tests](tests/mounts.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## Battle pets
+
+Import `PetSystem` from `src/systems/pets.js` with `{ entities, events }`.
+Taming is the game's name for `bond(owner, pet, cargo)`: the pet must be a
+living population individual and may have only one owner; owners are opaque
+plain data and may bond any number of pets. Cargo is authored data, copied
+verbatim and never interpreted. `update(pet, cargo)` re-authors it in place.
+
+`select(owner, pet)` requires that owner's bond and swaps freely. Unlike
+hotbar selection, `active(owner)` is a saved fact returning an identity or null.
+`lookup(pet)` returns the frozen `{ owner, pet, cargo }` bond or null;
+`ownerOf(pet)`, `pets(owner)` and `count(owner)` derive owner views;
+`count()` counts all bonds. Use lookup to distinguish an authored null owner.
+`release(pet)` permits rebonding without history. Release and ordinary entity
+retirement clear the active fact with its bond without a selection receipt.
+
+Frozen ordinary `pet.bonded`, `pet.updated`, `pet.released` and `pet.selected`
+receipts observe committed state. Update uses `{ pet, previous, data }`;
+selection uses `{ owner, pet, previous }`, where previous is an identity or null.
+The twenty-fifth default saved authority restores after entities, preserving
+all earlier dependencies and encounters-last. Fresh restore is silent and
+rejects orphan selections or multiple active pets for one owner. No combat,
+progression policy, DOM, dependencies or transaction enrollment lives here.
+[Contract tests](tests/pets.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## NPC player-level scaling rides leveling and stats
+
+NPC player-level scaling is a dissolved pattern, not a new system. See
+[tests/npc-scaling-pattern.test.js](tests/npc-scaling-pattern.test.js). Population
+identities belong to entities, numbers belong only to stats, and intent belongs
+to minds. The game subscribes to `level.gained` on its player event lane and
+uses an authored plain-data level/kind table to call NPC `StatBlock.setBase`.
+The formula stays game-side; no framework scaling writer or module is added.
+
+The proofs cover two independent population NPCs, preserved modifier recipes,
+reader results, multiple crossed levels, unsubscribing, and JSON snapshot/restore
+of entities, player level/stats and game-bound NPC blocks. Restore saves already
+authored bases, not policy history; rebind game subscriptions to the fresh graph.
+Save between operations, never during the level event. The player-linked block
+is not mutated by this observer. Events identify a curve, not a player: games
+with several players must explicitly route their event lanes.
+
+This remains 33 systems and twenty-five default saved authorities. The example
+composes existing snapshot/restore APIs; it does not add a default per-NPC save
+entry, automatic spawn scaling, combat rebalance, or a multiplayer router.
+
+## World interaction pattern
+
+World interaction dispatcher is a dissolved pattern, not a new system. See
+[tests/world-interaction-pattern.test.js](tests/world-interaction-pattern.test.js).
+Input and space are game-owned: the game resolves the live population identity
+from its own spatial data. Registered minds choose authored intent data (the
+verb), one edge per explicit think. Permission uses the dialogue condition
+dialect against game-supplied facts, the same lane as settlement service gates;
+the proof uses those guards in minds and rechecks current permission game-side.
+The looked-at object is an unsaved moment, following targeting, not a bond,
+roster or ledger. Effects are game-side; prompts belong to the rendering era.
+
+The proof routes two kinds to different game handlers by verb data alone,
+refuses effects when permission is absent or revoked, checks ordinary frozen
+mind receipts and repeated interactions without accumulation, then restores
+population and mind cursors through their existing JSON snapshot/restore APIs.
+Neither selection, perception, prompts nor effect history enters those saves.
+Only the ordinary population and mind cursor persist: no interaction-owned
+truth, snapshot, manifest entry or new production module is needed.
+This remains 33 systems and twenty-five default saved authorities.
