@@ -165,7 +165,10 @@ test('snapshot restore preserves permanent knowledge after a real qualifying buf
   const seen = []; w.events.subscribe('ability.learned', p => seen.push(p));
   const restored = LearnedSystem.restore(saved, { registry: w.registry, events: w.events });
   assert.deepEqual(restored.list(), w.learned.list()); assert.equal(restored.knows('spark'), true);
-  assert.equal(restored.available()[0].available, true); assert.deepEqual(seen, []);
+  // Full enumeration also checks UNKNOWN gated abilities (expert needs services).
+  // Supply the live peers for that listing; the known spark bypasses its expired gate.
+  const listing = LearnedSystem.restore(saved, w).available();
+  assert.equal(listing.find(row => row.key === 'spark').available, true); assert.deepEqual(seen, []);
   saved.known[0].reason = 'edited'; assert.equal(restored.list()[0].reason, 'buff trial');
 });
 
