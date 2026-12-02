@@ -107,6 +107,7 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 - **summons** — Independent temporary runtime packages using existing authorities; deliberately unsaved.
 - **Fishing pattern** — Gathering data with rod gates, deterministic catches and atomic bait/catch/cooldown composition.
 - **Mail pattern** — Unique letter data and atomic banking packages between ordinary mailbox ledgers.
+- **NPC player-level scaling pattern** — Game-authored level-event policy re-authors NPC bases through stats; no scaling authority.
 - **Durability pattern** — Game-authored instance wear, action gates and free or atomic material-cost repair without replacing serials.
 - **Cooking-as-crafting-data pattern** — Ordinary recipes produce edible stacks consumed through authored packages.
 - **Core transaction coordinator** — Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state.
@@ -117,7 +118,6 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
 - **World interaction dispatcher** — Explicit routing of game-authored interaction requests to existing system verbs after game-owned checks.
 
 The detailed pattern sections below retain their deferred work: fishing rarity,
@@ -382,7 +382,7 @@ authority preserves live/completed-unclaimed task data and streak without
 replaying kills or paying rewards. Restore services are `slayer: {}`; the
 savegame coordinator supplies the staged events bus.
 
-The two TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+The one TODO capability above remains unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
 for the implementation coverage index and [slayer tests](tests/slayer.test.js)
 for executable lifecycle and transaction contracts.
 
@@ -551,3 +551,24 @@ all earlier dependencies and encounters-last. Fresh restore is silent and
 rejects orphan selections or multiple active pets for one owner. No combat,
 progression policy, DOM, dependencies or transaction enrollment lives here.
 [Contract tests](tests/pets.test.js) and [whole-world proofs](tests/savegame.test.js).
+
+## NPC player-level scaling rides leveling and stats
+
+NPC player-level scaling is a dissolved pattern, not a new system. See
+[tests/npc-scaling-pattern.test.js](tests/npc-scaling-pattern.test.js). Population
+identities belong to entities, numbers belong only to stats, and intent belongs
+to minds. The game subscribes to `level.gained` on its player event lane and
+uses an authored plain-data level/kind table to call NPC `StatBlock.setBase`.
+The formula stays game-side; no framework scaling writer or module is added.
+
+The proofs cover two independent population NPCs, preserved modifier recipes,
+reader results, multiple crossed levels, unsubscribing, and JSON snapshot/restore
+of entities, player level/stats and game-bound NPC blocks. Restore saves already
+authored bases, not policy history; rebind game subscriptions to the fresh graph.
+Save between operations, never during the level event. The player-linked block
+is not mutated by this observer. Events identify a curve, not a player: games
+with several players must explicitly route their event lanes.
+
+This remains 33 systems and twenty-five default saved authorities. The example
+composes existing snapshot/restore APIs; it does not add a default per-NPC save
+entry, automatic spawn scaling, combat rebalance, or a multiplayer router.
