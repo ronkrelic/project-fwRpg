@@ -64,7 +64,7 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 30 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 31 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
@@ -108,11 +108,12 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 - **Cooking-as-crafting-data pattern** — Ordinary recipes produce edible stacks consumed through authored packages.
 - **Core transaction coordinator** — Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state.
 
+- **settlements** — Independently minted towns, live many-to-many population rosters, authored records and gated service catalogs with opaque cargo; durable silent restore.
+
 ### TODO
 
 These capabilities are not built yet; these descriptions mark seams, not promised APIs.
 
-- **Settlements** — Authored settlement state and lifecycle without duplicating inventory, groups or faction standings.
 - **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
 - **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
 - **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
@@ -147,10 +148,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has twenty-two entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty-three entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, and minds makes twenty-two. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen, slayer made twenty, entities made twenty-one, minds made twenty-two, and settlements makes twenty-three. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, minds, settlements, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -314,7 +315,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the twenty-two default authorities, with no durability adapter or new
+as one of the twenty-three default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -380,7 +381,7 @@ authority preserves live/completed-unclaimed task data and streak without
 replaying kills or paying rewards. Restore services are `slayer: {}`; the
 savegame coordinator supplies the staged events bus.
 
-The five TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+The four TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
 for the implementation coverage index and [slayer tests](tests/slayer.test.js)
 for executable lifecycle and transaction contracts.
 
@@ -463,3 +464,38 @@ subscriptions use that ordinary bus while restore publication stays silent.
 Swap restored world references together, as for the other authorities.
 Thinking touches one authority, so no transaction-coordinator enrollment.
 See [minds tests](tests/minds.test.js) and [whole-world tests](tests/savegame.test.js).
+
+
+## Settlements
+
+Instantiate `SettlementSystem({ entities, events })` from
+[src/systems/settlements.js](src/systems/settlements.js). A settlement is not a
+population entity: `found({ name, kind, ...cargo })` mints its own durable
+identity and returns it. `update(identity, data)` replaces authored record data
+without changing identity, roster or catalog. `lookup(identity)` reads that record.
+`dissolve(identity)` removes all live state and emits one ordinary receipt,
+never retaining a tombstone or reusing a serial.
+
+`join(settlement, entity)` and `leave(settlement, entity)` own unweighted
+many-to-many belonging. Only live EntityRegistry identities may join; missing
+memberships refuse on leave. No ranks, roles, exclusivity or primary residence.
+`members(settlement)` and `settlements(entity)` read both directions;
+`count()` counts towns, `count(settlement)` counts its members, and
+`counts()` derives current settlement/membership-edge/service totals.
+Ordinary entity retirement silently removes memberships everywhere.
+
+`offer(settlement, { name, gate?, providers?, parameters? })` copies an
+immutable catalog entry; duplicate names refuse. Remove with
+`remove(settlement, name)` before reauthoring it. `gate` is an ANDed array
+of dialogue-dialect conditions. `services(settlement, facts)` uses the same
+plain fact maps/quest arrays as minds, hiding entries with unsatisfied gates.
+Provider references are names only, never dereferenced. Parameters and record
+cargo are opaque plain JSON: preserved in value, never interpreted or templated.
+Readers and receipts are frozen; snapshots are detached plain data.
+
+The twenty-third default saved authority restores after entities with fresh
+population links and an ordinary future-retirement subscription, silently.
+Allocator continuation survives even empty saves. No transaction enrollment or
+other gameplay system's state is involved. Contracts live in
+[settlement tests](tests/settlements.test.js) and the
+[whole-world save fixture](tests/savegame.test.js).
