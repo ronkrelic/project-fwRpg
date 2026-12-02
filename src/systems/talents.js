@@ -25,8 +25,12 @@
  *
  * No respec: ownership is permanent. A future respec policy must explicitly undo
  * recipes and settle the spent ledger; deleting keys by hand is not that policy.
- * Ability granting is a FUTURE SEAM, not an effect: AbilitySystem has no learned
- * ability state. Add a single learned-ability authority before supporting grants.
+ * Optional grants:[abilityKey] honor the learned-ability seam, not stat effects.
+ * Bind the character's LearnedSystem explicitly with bindLearned after constructing
+ * both authorities. choose stages ownership/points, then grantAll stages knowledge
+ * and commits the validated stat recipe. Any rejected grant rolls back ownership
+ * and points before any stat write; every observer sees the complete choice.
+ * Restore NEVER replays grants: learned knowledge is restored separately afterwards.
  *
  * Restore stats BEFORE talents and talents BEFORE pools (stat-derived maxima).
  * Leveling must also be restored before talents binds it. Existing exact recipes
@@ -62,7 +66,7 @@ function points(value) {
 
 /** Validate only this fixed vocabulary; stat existence/arithmetic stays with stats. */
 function definition(data) {
-  fields(data, ['key', 'name', 'description', 'prerequisites', 'effects'], ['key', 'name', 'prerequisites', 'effects']);
+  fields(data, ['key', 'name', 'description', 'prerequisites', 'effects', 'grants'], ['key', 'name', 'prerequisites', 'effects']);
   assertKey(data.key); assertKey(data.name);
   if (data.description !== undefined && typeof data.description !== 'string') throw new TypeError('Talent description must be text');
   const p = data.prerequisites;
@@ -78,6 +82,16 @@ function definition(data) {
     for (const key of p.talents) {
       assertKey(key);
       if (key === data.key || seen.has(key)) throw new Error('Self or duplicate talent prerequisite');
+      seen.add(key);
+    }
+  }
+  // Missing grants preserves the original stat-only path exactly; empty grants is inert.
+  if (data.grants !== undefined) {
+    if (!Array.isArray(data.grants)) throw new TypeError('Talent grants must be an array');
+    const seen = new Set();
+    for (const key of data.grants) {
+      assertKey(key);
+      if (seen.has(key)) throw new Error('Duplicate talent ability grant');
       seen.add(key);
     }
   }
@@ -115,7 +129,7 @@ export function registerTalent(registry, data) {
 
 /** Per-character choice ledger; no automatic leveling/event subscriptions. */
 export class TalentSystem {
-  #registry; #stats; #leveling; #events; #table; #keys;
+  #registry; #stats; #leveling; #events; #table; #keys; #learned;
   #owned = new Set(); #synced = 0; #awarded = 0; #spent = 0; #busy = false;
 
   /**
@@ -132,6 +146,20 @@ export class TalentSystem {
     for (const key of keys) { assertKey(key); definition(registry.get(key)); }
     this.#registry = registry; this.#stats = stats; this.#leveling = leveling; this.#events = events;
     this.#table = table(pointsByLevel); this.#keys = [...keys];
+  }
+
+  /**
+   * Bind one character's learned authority after both sides of the graph exist.
+   * @param {object} learned LearnedSystem with atomic grantAll.
+   * @returns {void} No result. @throws {Error} Invalid service, reentry or conflicting rebind.
+   * No import is needed: like abilities' pool seam, this accepts its exact service
+   * contract. Never wire a partial-write substitute. SaveGame binds staged instances.
+   */
+  bindLearned(learned) {
+    this.#idle();
+    if (!learned || typeof learned.grantAll !== 'function') throw new TypeError('Learned authority required');
+    if (this.#learned && this.#learned !== learned) throw new Error('Learned authority already bound');
+    this.#learned = learned;
   }
 
   /** Reject mutation or saving from synchronous observers of an incomplete operation. */
@@ -226,6 +254,7 @@ export class TalentSystem {
     const unmet = this.#unmet(data);
     if (unmet.length) throw new Error('Unmet talent prerequisites: ' + unmet.map(value => value.reason).join('; '));
     if (this.pointsAvailable < 1) throw new Error('Insufficient talent points');
+    if (data.grants?.length && !this.#learned) throw new Error('Learned authority required for talent grants');
     const recipes = data.effects.length ? [this.#recipe(data)] : [];
     this.#stats.validateModifierChanges([], recipes);
     this.#busy = true;
