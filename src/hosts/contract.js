@@ -17,8 +17,10 @@
  * denotes all-peer confirmation before the next batch. Wire scheduling stays
  * outside games. See that module for explicit versioned membership approvals.
  * Restore belongs to SaveGame.restore: it returns fresh authorities. The game
- * swaps ALL references and constructs a fresh host/runner with those services;
- * old hosts/subscriptions do not silently rebind. Clock remains unsaved per the
+ * swaps ALL references and rebuilds callbacks with those services. Solo/online
+ * construct fresh hosts; ConsensusHost's explicit recovery composition replaces
+ * its runner/services and reattaches its registered host listeners. Old authority
+ * references never rebind. Clock remains unsaved per the
  * existing calendar policy. No session, queue, tick counter or connection goes
  * into a save, and no host adds a manifest entry.
  * @module hosts/contract
