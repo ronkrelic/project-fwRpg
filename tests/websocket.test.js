@@ -22,7 +22,7 @@ import { ReplicationReceiver } from '../src/hosts/replication.js';
 
 const mask = Buffer.from([0x37, 0xfa, 0x21, 0x3d]);
 const key = 'dGhlIHNhbXBsZSBub25jZQ==';
-const headers = { upgrade: 'websocket', connection: 'keep-alive, Upgrade',
+const headers = { host: 'localhost', upgrade: 'websocket', connection: 'keep-alive, Upgrade',
   'sec-websocket-version': '13', 'sec-websocket-key': key };
 /** One event, bounded and automatically unsubscribed on timeout. */
 async function next(emitter, event) {
@@ -232,7 +232,7 @@ test('websocket LOOPBACK: JSON session and frozen replication seam across concur
     snapshot: () => world.records,
     receiveWish: (wish, binding) => { assert.ok(Object.isFrozen(wish)); wishes.push({ wish, binding }); }
   });
-  const f = await fixture(t), clients = await Promise.all([f.client(), f.client()]);
+  const f = await fixture(t), clients = [await f.client(), await f.client()];
   const applied = clients.map(() => []), signals = clients.map(() => new EventEmitter());
   const receivers = clients.map((c, i) => {
     const apply = (data, envelope) => {
@@ -276,4 +276,113 @@ test('websocket architecture: logic modules stay socket-free and dependencies re
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(Object.keys(pkg.dependencies || {}).length, 0);
   assert.equal(Object.keys(pkg.devDependencies || {}).length, 0);
+});
+/** A raw peer permits deliberately illegal frames without weakening the client. */
+async function rawPeer(t, f) {
+  const raw = connect(f.server.address().port, '127.0.0.1');
+  raw.on('error', () => {}); t.after(() => raw.destroy()); await once(raw, 'connect');
+  let header = '';
+  const ready = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Raw upgrade timeout')), 3000);
+    const read = data => {
+      header += data.toString('latin1');
+      if (!header.includes('\r\n\r\n')) return;
+      clearTimeout(timer); raw.off('data', read);
+      if (!header.startsWith('HTTP/1.1 101 ')) reject(new Error(header)); else resolve();
+    };
+    raw.on('data', read);
+  });
+  raw.write('GET /wire HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ' + key + '\r\n\r\n');
+  await ready; return raw;
+}
+/** Read a complete frame despite arbitrary TCP splitting/coalescing. */
+function rawFrame(raw) {
+  return new Promise((resolve, reject) => {
+    let bytes = Buffer.alloc(0);
+    const timer = setTimeout(() => { raw.off('data', read); reject(new Error('Raw frame timeout')); }, 3000);
+    const read = chunk => {
+      bytes = Buffer.concat([bytes, chunk]);
+      try {
+        const frame = decodeFrame(bytes, { masked: false });
+        if (!frame) return;
+        clearTimeout(timer); raw.off('data', read); resolve(frame);
+      } catch (error) { clearTimeout(timer); raw.off('data', read); reject(error); }
+    };
+    raw.on('data', read);
+  });
+}
+for (const [label, wire, code] of [
+  ['unmasked', encodeFrame(Buffer.from('bad')), 1002],
+  ['reserved opcode', Buffer.from([0x83, 0x80, 0, 0, 0, 0]), 1002],
+  ['orphan continuation', encodeFrame(Buffer.from('bad'), { opcode: 0, mask }), 1002],
+  ['invalid text UTF-8', encodeFrame(Buffer.from([255]), { opcode: 1, mask }), 1007],
+  ['reserved close code', Buffer.from([0x88, 0x82, 0, 0, 0, 0, 3, 238]), 1002],
+  ['oversized declared 64-bit length', Buffer.from([0x82, 0xff, 0, 0, 0, 0, 0, 0x20, 0, 0]), 1009],
+  ['fragmented ping', Buffer.from([9, 0x80, 0, 0, 0, 0]), 1002]
+]) {
+  test('websocket REAL MALFORMED WIRE: ' + label, async t => {
+    const f = await fixture(t), raw = await rawPeer(t, f), closed = rawFrame(raw);
+    raw.write(wire);
+    const frame = await closed; assert.equal(frame.opcode, 8); assert.equal(decodeClose(frame.payload).code, code);
+    const healthy = await f.client(), received = next(f.peers[1], 'message');
+    healthy.send('healthy'); assert.equal(await received, 'healthy');
+  });
+}
+test('websocket codec: tiny data limits never forbid legal control frames', () => {
+  for (const opcode of [8, 9, 10]) {
+    const payload = opcode === 8 ? encodeClose(1009, 'oversize') : Buffer.alloc(125);
+    const frame = encodeFrame(payload, { opcode, mask, maxSize: 1 });
+    assert.deepEqual(decodeFrame(frame, { maxSize: 1 }).payload, payload);
+  }
+});
+test('websocket codec: fragment-count flood and BOM preservation', () => {
+  let state = initialMessageState();
+  for (let i = 0; i < 4096; i++) state = assembleFrame(state, { opcode: i ? 0 : 1, fin: false, payload: Buffer.alloc(0) }).state;
+  fault(() => assembleFrame(state, { opcode: 0, fin: true, payload: Buffer.alloc(0) }), 1009);
+  assert.equal(assembleFrame(initialMessageState(), { opcode: 1, fin: true, payload: Buffer.from('﻿data') }).message, '﻿data');
+});
+test('websocket handshake: Host and HTTP/1.1 are required', () => {
+  assert.equal(serverHandshake({ method: 'GET', headers: { ...headers, host: '' } }).status, 400);
+  assert.equal(serverHandshake({ method: 'GET', httpVersion: '1.0', headers }).status, 400);
+});
+test('websocket LOOPBACK: application policy rejects with HTTP 403', async t => {
+  const f = await fixture(t, () => {}, { authorize: () => false });
+  await assert.rejects(f.client(), /403/); assert.equal(f.peers.length, 0);
+});
+test('websocket LOOPBACK: callback faults close 1011 and malformed JSON closes 1007 locally', async t => {
+  const f = await fixture(t, c => jsonTransport(c).onReceive(() => { throw new Error('authored failure'); }));
+  let c = await f.client(), closed = next(c, 'close'); jsonTransport(c).send({ operation: 'fail' });
+  assert.equal((await closed).code, 1011);
+  c = await f.client(); closed = next(c, 'close'); c.send('{'); assert.equal((await closed).code, 1007);
+  c = await f.client(); closed = next(c, 'close'); c.send(Buffer.from('binary')); assert.equal((await closed).code, 1003);
+});
+test('websocket LOOPBACK: server initiated close and unsubscribe', async t => {
+  const f = await fixture(t), c = await f.client(), s = f.peers[0];
+  let called = false; const off = s.onReceive(() => { called = true; }); off();
+  c.send('ignored'); const barrier = next(c, 'pong'); c.ping(); await barrier; assert.equal(called, false);
+  const closed = next(c, 'close'); s.close(1001, 'shutdown'); assert.equal((await closed).code, 1001);
+});
+test('websocket LOOPBACK: silent peer is destroyed after close deadline', async t => {
+  const f = await fixture(t, () => {}, { closeTimeout: 25 }), raw = await rawPeer(t, f);
+  const closed = next(f.peers[0], 'close'), frame = rawFrame(raw);
+  f.peers[0].close(1000); assert.equal((await frame).opcode, 8);
+  assert.equal((await closed).clean, false);
+});
+test('websocket LOOPBACK: Node platform native WebSocket interoperates', async t => {
+  const f = await fixture(t, c => c.onReceive(value => c.send(value)));
+  const c = new WebSocket(f.url); t.after(() => c.close());
+  await new Promise((resolve, reject) => { c.onopen = resolve; c.onerror = reject; });
+  const message = new Promise((resolve, reject) => { c.onmessage = e => resolve(e.data); c.onerror = reject; });
+  c.send('native client'); assert.equal(await message, 'native client');
+  const closed = new Promise(resolve => { c.onclose = resolve; }); c.close(1000); assert.equal((await closed).wasClean, true);
+});
+test('websocket LOOPBACK: Node connector rejects a forged server accept', async t => {
+  const server = createServer(), sockets = [];
+  server.on('upgrade', (req, socket) => {
+    sockets.push(socket); socket.on('error', () => {});
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: forged\r\n\r\n');
+  });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(async () => { for (const s of sockets) s.destroy(); await new Promise(resolve => server.close(resolve)); });
+  await assert.rejects(connectWebSocket('ws://127.0.0.1:' + server.address().port), /Invalid server handshake/);
 });
