@@ -37,7 +37,12 @@ function unchanged(w, action, pattern = /./) {
 const hero = { name: 'Hero', race: 'elf', class: 'warrior' };
 
 test('character lifecycle across two characters has frozen coherent receipts and independent identities', () => {
-  const a = world(); const b = actor(a.registry); const seen = [];
+  const a = world(); const b = actor(a.registry); const seen = []; const observerErrors = [];
+  // Listener assertions must not disappear inside EventBus's isolated error return.
+  const publish = a.events.publish.bind(a.events);
+  a.events.publish = (topic, payload) => {
+    const errors = publish(topic, payload); observerErrors.push(...errors); return errors;
+  };
   assert.equal(a.character.who(), null); assert.throws(() => a.character.snapshot(), /not been created/);
   a.events.subscribe('character.created', receipt => {
     assert.ok(Object.isFrozen(receipt)); assert.deepEqual(a.character.who(), receipt);
@@ -54,8 +59,8 @@ test('character lifecycle across two characters has frozen coherent receipts and
   b.character.create({ name: 'Other', race: 'elf', class: 'commoner' });
   assert.equal(b.stats.get('power'), 3); assert.deepEqual(a.character.who(), hero);
   assert.deepEqual(a.stats.snapshot().modifiers.map(m => m.source), ['race:elf', 'class:warrior']);
-  // EventBus returns listener failures instead of throwing: assert its observers ran successfully.
-  assert.equal(seen.length, 1);
+  // Check errors outside publication, including recursive creation/save guards.
+  assert.equal(seen.length, 1); assert.deepEqual(observerErrors, []);
 });
 
 test('bad CLASS stat after a valid race leaves no identity, recipes, events or allocated IDs', () => {
