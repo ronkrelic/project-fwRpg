@@ -1,6 +1,8 @@
 /**
  * Import and boundary smoke checks for the core and gameplay systems.
  * Keep the explicit import list in sync when adding a new public module.
+ * Import and boundary smoke checks for the core and gameplay systems.
+ * Keep the explicit import list in sync when adding a new public module.
  * Source scanning is intentionally simple; behavioral tests live beside this file.
  * @module tests/smoke
  */
@@ -44,12 +46,14 @@ import { ConditionSystem, registerCondition } from '../src/systems/conditions.js
 import { Calendar, toCalendarTime, fromCalendarTime } from '../src/systems/calendar.js';
 // Consumption composes existing authorities and adds no saved state.
 import { ConsumptionSystem, registerConsumable } from '../src/systems/consumption.js';
+// Summons owns live unsaved rosters; the saved manifest remains sixteen entries.
+import { SummonSystem, registerSummon } from '../src/systems/summons.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
   for (const fn of [events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
-    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass, ConditionSystem, registerCondition, Calendar, toCalendarTime, fromCalendarTime, ConsumptionSystem, registerConsumable]) assert.equal(typeof fn, 'function');
+    registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass, ConditionSystem, registerCondition, Calendar, toCalendarTime, fromCalendarTime, ConsumptionSystem, registerConsumable, SummonSystem, registerSummon]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
   // Combat, crafting, calendar and consumption stay stateless; conditions is the sixteenth saved authority.
