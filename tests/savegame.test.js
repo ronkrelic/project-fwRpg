@@ -233,8 +233,8 @@ test('default data excludes transient services and documents all eighteen fresh 
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   // Factions is late and independent; retain the encounter author's final binding.
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-6), 'factions');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-4), 'factions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-7), 'factions');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-5), 'factions');
   assert.ok(Object.isFrozen(DEFAULT_MANIFEST.restoreOrder));
   const c = world(); const only = Object.fromEntries(DEFAULT_MANIFEST.entries.map(e => [e.key, c[e.key]]));
   assert.throws(() => createDefaultManifest({ ...only, combat: {} }), /Unknown/);
