@@ -163,7 +163,7 @@ function world(populate = true) {
 }
 
 
-test('banking guild and private vault persist independently beside the player and eighteen defaults', () => {
+test('banking guild and private vault persist independently beside the player and twenty-two defaults', () => {
   const w = world(false); const bank = new BankingSystem({ events: w.events });
   const vault = (prefix, capacity) => new InventoryLedger({ registry: w.registry, events: w.events,
     ids: new SerialIdGenerator(prefix), capacity });
@@ -199,7 +199,7 @@ test('banking guild and private vault persist independently beside the player an
   const coordinator = new SaveGame({ events: w.events, manifest });
   const before = { items: w.items.snapshot(), privateVault: privateVault.snapshot(), guildVault: guildVault.snapshot() };
   const saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.equal(Object.keys(saved).length, 24); // Twenty-one defaults + enemy + two independent vaults.
+  assert.equal(Object.keys(saved).length, 25); // Twenty-two defaults + enemy + two independent vaults.
   for (const key of Object.keys(before)) assert.deepEqual(saved[key], before[key]);
   assert.equal(saved.guildVault.instances[0].serial, communal.serial);
   assert.equal(saved.guildVault.instances[0].foreign, true);
