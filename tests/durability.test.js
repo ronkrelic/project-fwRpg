@@ -374,11 +374,16 @@ function repairViews(w) {
   return views;
 }
 
-test('durability atomic repair: one commit never exposes materials gone with sword still broken', () => {
+test('durability atomic repair: one commit never exposes materials gone with sword still broken', t => {
   const w = brokenWorld(); const views = repairViews(w); const serial = w.sword.serial;
   const loadout = w.equipment.snapshot(); const stats = w.stats.snapshot();
-  let installs = 0; const install = w.items.installTransaction;
-  w.items.installTransaction = function(plan) { installs++; return install.call(this, plan); };
+  // Scoped prototype spy delegates to the real installer; frozen authorities
+  // need not be made mutable merely to count their single committed install.
+  let installs = 0; const install = InventoryLedger.prototype.installTransaction;
+  t.mock.method(InventoryLedger.prototype, 'installTransaction', function(plan) {
+    if (this === w.items) installs++;
+    return install.call(this, plan);
+  });
   const item = paidRepair(w, serial);
   assert.equal(installs, 1); assert.equal(item.serial, serial); assert.equal(item.key, 'sword');
   assert.equal(item.data.durability, 3); assert.equal(item.data.broken, false);
