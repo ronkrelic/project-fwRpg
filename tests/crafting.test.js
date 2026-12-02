@@ -180,8 +180,8 @@ test('catalogs and live registration stay scoped to independent registries; gene
   stock(a); explicit.craft('generic'); stock(b); b.crafting.craft('brew');
   assert.equal(a.items.count('potion'), 2); assert.equal(b.items.count('potion'), 2);
   assert.equal(typeof a.crafting.snapshot, 'undefined'); assert.equal(typeof CraftingSystem.restore, 'undefined');
-  // Factions adds the twelfth authority; crafting itself must still persist nothing.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
+  // Conditions adds the sixteenth authority; crafting itself must still persist nothing.
+  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
   assert.ok(!DEFAULT_MANIFEST.saveOrder.includes('crafting'));
 });
 
