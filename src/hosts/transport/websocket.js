@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events';
 
 export const MAX_MESSAGE_SIZE = 1024 * 1024;
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const opcodes = new Set([0, 1, 2, 8, 9, 10]);
 
 /** A peer fault, carrying the RFC close code rather than a process-level error. */
@@ -56,7 +56,7 @@ export function encodeFrame(payload = Buffer.alloc(0), { opcode = 2, fin = true,
   limit(maxSize);
   if (!opcodes.has(opcode) || typeof fin !== 'boolean') throw new ProtocolError('Invalid frame flags');
   payload = Buffer.from(payload);
-  if (payload.length > maxSize) throw new ProtocolError('Frame too large', 1009);
+  if (opcode < 8 && payload.length > maxSize) throw new ProtocolError('Frame too large', 1009);
   if (opcode >= 8 && (!fin || payload.length > 125)) throw new ProtocolError('Invalid control frame');
   if (opcode === 8) decodeClose(payload);
   if (mask !== null && (!Buffer.isBuffer(mask) || mask.length !== 4)) throw new ProtocolError('Mask must be four bytes');
@@ -95,7 +95,7 @@ export function decodeFrame(input, { masked = true, maxSize = MAX_MESSAGE_SIZE }
     if (n & (1n << 63n)) throw new ProtocolError('Reserved length bit');
     if (n < 65536n) throw new ProtocolError('Nonminimal length');
   }
-  if (n > BigInt(maxSize)) throw new ProtocolError('Frame too large', 1009);
+  if (opcode < 8 && n > BigInt(maxSize)) throw new ProtocolError('Frame too large', 1009);
   const length = Number(n), keyAt = at;
   if (masked) at += 4;
   if (input.length < at + length) return null;
@@ -142,6 +142,9 @@ function token(value, wanted) {
 /** Return the response status and headers without writing anything. */
 export function serverHandshake(req) {
   const h = req.headers || {};
+  if ((req.httpVersion !== undefined && req.httpVersion !== '1.1') ||
+      typeof h.host !== 'string' || !h.host.trim())
+    return { status: 400, reason: 'Bad Request', headers: {} };
   if (req.method !== 'GET' || !token(h.upgrade, 'websocket') || !token(h.connection, 'upgrade'))
     return { status: 400, reason: 'Bad Request', headers: {} };
   if (h['sec-websocket-version'] !== '13')
@@ -164,7 +167,7 @@ export function serverHandshake(req) {
 export class WebSocketConnection extends EventEmitter {
   #socket; #client; #entropy; #max; #queue; #buffer = Buffer.alloc(0);
   #state = initialMessageState(); #sent = false; #received = false;
-  #timer = null; #ended = false; #peer = { code: 1006, reason: '' };
+  #timer = null; #ended = false; #failed = false; #peer = { code: 1006, reason: '' };
   constructor(socket, { client = false, entropy = randomBytes, maxSize = MAX_MESSAGE_SIZE,
     maxQueuedBytes = 4 * MAX_MESSAGE_SIZE, closeTimeout = 1000 } = {}) {
     super(); this.#socket = socket; this.#client = client; this.#entropy = entropy;
@@ -180,11 +183,21 @@ export class WebSocketConnection extends EventEmitter {
       this.removeAllListeners();
     });
   }
-  /** Listener exceptions never cross the socket event boundary. */
+  /** Diagnostic/close listener faults cannot recurse or escape into Node. */
   #notify(name, value) {
     try { this.emit(name, value); }
-    catch (error) { if (name !== 'fault') { try { this.emit('fault', error); } catch {} }
-      this.#socket.destroy(); }
+    catch (error) { if (name !== 'fault' && name !== 'close') this.#fail(error); }
+  }
+  /** A failed parser never resumes. Flush one close, then bound TCP teardown. */
+  #fail(error) {
+    if (this.#failed || this.#ended) return;
+    this.#failed = true;
+    this.#buffer = Buffer.alloc(0); this.#state = initialMessageState();
+    this.#notify('fault', error);
+    try {
+      this.close(error instanceof ProtocolError ? error.code : 1011, 'Transport failure');
+      this.#socket.end();
+    } catch { this.#socket.destroy(); }
   }
   /** Subscribe to raw text/binary messages. Unsubscribe revokes this callback. */
   onReceive(callback) { this.on('message', callback); return () => this.off('message', callback); }
@@ -221,10 +234,10 @@ export class WebSocketConnection extends EventEmitter {
   terminate() { this.#socket.destroy(); }
   /** Feed HTTP-upgrade head bytes as well as arbitrary TCP chunks. */
   feed(bytes) {
-    if (this.#ended || this.#received) return;
+    if (this.#ended || this.#received || this.#failed) return;
     try {
       this.#buffer = Buffer.concat([this.#buffer, bytes]);
-      while (this.#buffer.length) {
+      while (this.#buffer.length && !this.#failed) {
         const frame = decodeFrame(this.#buffer, { masked: !this.#client, maxSize: this.#max });
         if (!frame) break;
         this.#buffer = this.#buffer.subarray(frame.bytes);
@@ -240,9 +253,7 @@ export class WebSocketConnection extends EventEmitter {
         else if (result.message !== null && result.message !== undefined) this.#notify('message', result.message);
       }
     } catch (error) {
-      this.#notify('fault', error); this.#buffer = Buffer.alloc(0); this.#state = initialMessageState();
-      try { this.close(error instanceof ProtocolError ? error.code : 1011, 'Transport failure'); this.#socket.end(); }
-      catch { this.#socket.destroy(); }
+      this.#fail(error);
     }
   }
 }
@@ -317,7 +328,10 @@ export function jsonTransport(connection) {
     onReceive(callback) {
       return connection.onReceive(value => {
         if (typeof value !== 'string') throw new ProtocolError('JSON requires text', 1003);
-        callback(JSON.parse(value));
+        let message;
+        try { message = JSON.parse(value); }
+        catch { throw new ProtocolError('Invalid JSON payload', 1007); }
+        callback(message);
       });
     }
   });
