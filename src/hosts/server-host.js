@@ -102,10 +102,11 @@ export class ServerHost {
   /**
    * Publish a game-authored committed picture; sender-side view filtering and
    * snapshot-plus-tail ordering belong to SessionManager, not a second protocol.
-   * @returns {number} Publication boundary. @throws {Error} Stopped or bad data.
+   * @returns {number} Publication boundary. After stop there are no recipients,
+   * but draining accepted work may still publish. @throws {Error} Busy or bad data.
    */
   publish(event) {
-    if (this.#stopped || this.#busy) throw new Error('ServerHost publication unavailable');
+    if (this.#busy) throw new Error('ServerHost publication unavailable');
     const sequence = this.#sessions.publish(event);
     // A failed projection/send revokes a session; close only its actual socket.
     for (const [c, id] of this.#connections) {
