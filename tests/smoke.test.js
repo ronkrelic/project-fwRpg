@@ -49,18 +49,19 @@ import { ConsumptionSystem, registerConsumable } from '../src/systems/consumptio
 // Summons owns live unsaved rosters; the saved manifest remains sixteen entries.
 import { SummonSystem, registerSummon } from '../src/systems/summons.js';
 // Banking is a stateless cross-ledger verb; each vault remains a game-owned ledger.
+import { MountSystem } from '../src/systems/mounts.js';
 import { MindSystem, registerBehavior } from '../src/systems/minds.js';
 import { BankingSystem } from '../src/systems/banking.js';
 import * as data from '../src/core/data.js';
 import { readdir, readFile } from 'node:fs/promises';
 
 test('every public core and gameplay export remains importable', () => {
-  for (const fn of [MindSystem, registerBehavior,events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
+  for (const fn of [MountSystem, MindSystem, registerBehavior,events.EventBus, clock.RealClock, clock.ManualClock, random.SeededRandom, identity.SerialIdGenerator,
     registry.DefinitionRegistry, storage.MemoryStorage, data.copyData, data.freezeData, data.assertKey, InventoryLedger, registerItem, StatBlock, registerStat, EquipmentLoadout, registerSlot, LevelState, registerCurve, AbilitySystem, registerEffect, registerAbility, PoolSystem, registerPool, CombatSystem, registerAttack, QuestLog, registerQuest, DialogueRunner, registerDialogue, random.rollDice, Vendor, registerVendor, EncounterSystem, registerEncounter, SaveGame, createDefaultManifest, TalentSystem, registerTalent, CraftingSystem, registerRecipe, FactionSystem, registerFaction, LearnedSystem, registerLearningGate, GatheringSystem, registerNode, CharacterSystem, registerRace, registerClass, ConditionSystem, registerCondition, Calendar, toCalendarTime, fromCalendarTime, ConsumptionSystem, registerConsumable, SummonSystem, registerSummon, BankingSystem, InventoryLedger.transact, InventoryLedger.prototype.importInstance]) assert.equal(typeof fn, 'function');
 });
 test('default save manifest is plain authored ordering data', () => {
   // Combat, crafting, calendar and consumption stay stateless; groups is the eighteenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'entities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder[1], 'character');
   assert.equal(DEFAULT_MANIFEST.saveOrder[15], 'character');
@@ -75,8 +76,8 @@ test('default save manifest is plain authored ordering data', () => {
   assert.equal(DEFAULT_MANIFEST.saveOrder[16], 'conditions');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'conditions' && e.type === 'ConditionSystem'));
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-6), 'achievements');
-  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-6), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-7), 'achievements');
+  assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-7), 'achievements');
   assert.ok(DEFAULT_MANIFEST.entries.some(e => e.key === 'achievements' && e.type === 'AchievementSystem'));
   assert.equal(typeof AchievementSystem, 'function'); assert.equal(typeof registerAchievement, 'function');
   assert.deepEqual(DEFAULT_POINTS_BY_LEVEL, { default: 1 });
