@@ -14,6 +14,7 @@ import { StatBlock, registerStat } from '../src/systems/stats.js';
 import { LevelState, registerCurve } from '../src/systems/leveling.js';
 import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { AbilitySystem, registerAbility, registerEffect } from '../src/systems/abilities.js';
+import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { LearnedSystem, registerLearningGate } from '../src/systems/learned.js';
 
 /** Create valid abilities without coupling learning to effect resolution/costs. */
@@ -242,5 +243,57 @@ test('constructor validates services and generic enumeration keys without accept
   for (const patch of [{ registry: {} }, { events: {} }, { leveling: {} }, { stats: {} }, { talents: {} },
     { keys: null }, { keys: ['spark', 'spark'] }, { keys: ['missing'] }, { keys: ['power'] }]) {
     unchanged(w, () => new LearnedSystem({ ...base, ...patch }));
+  }
+});
+
+/** Add identity without changing any of the original knowledge fixtures or gates. */
+function identityWorld() {
+  const w = world();
+  for (const key of ['elf', 'human']) registerRace(w.registry, { key, name: key, modifiers: [] });
+  for (const key of ['warrior', 'commoner']) registerClass(w.registry, { key, name: key, modifiers: [] });
+  const identity = new CharacterSystem({ races: w.registry, classes: w.registry, stats: w.stats, events: w.events });
+  const learned = new LearnedSystem({ ...w, character: identity, keys: ['spark', 'ward'] });
+  return { ...w, identity, learned };
+}
+
+test('learning race and class reasons combine with minLevel and statAtLeast and teach only on explicit learn', () => {
+  const w = identityWorld();
+  registerLearningGate(w.registry, { key: 'spark', prerequisites: {
+    race: 'elf', class: 'warrior', minLevel: 3, statAtLeast: { stat: 'power', value: 5 }
+  } });
+  const row = () => w.learned.available().find(x => x.key === 'spark');
+  assert.deepEqual(row().unmet.map(x => x.type), ['minLevel', 'statAtLeast', 'race', 'class']);
+  assert.deepEqual(row().unmet.slice(-2), [
+    { type: 'race', key: 'elf', reason: 'Requires race elf' },
+    { type: 'class', key: 'warrior', reason: 'Requires class warrior' }
+  ]);
+  unchanged(w, () => w.learned.learn('spark'), /Requires level 3.*Requires power at least 5.*Requires race elf.*Requires class warrior/);
+  w.identity.create({ name: 'Hero', race: 'elf', class: 'warrior' });
+  assert.deepEqual(row().unmet.map(x => x.type), ['minLevel', 'statAtLeast']);
+  w.leveling.grantXp(20); assert.equal(w.learned.knows('spark'), false);
+  w.stats.setBase('power', 5); assert.equal(row().available, true); assert.equal(w.learned.knows('spark'), false);
+  w.learned.learn('spark', 'trainer'); assert.equal(w.learned.knows('spark'), true);
+  // Historical knowledge stays permanent even after a stat gate ceases to hold.
+  w.stats.setBase('power', 1); assert.equal(row().available, true);
+});
+
+test('learning mismatched live race and class never pass and absent identity authority throws clearly', () => {
+  const w = identityWorld(); w.identity.create({ name: 'Other', race: 'human', class: 'commoner' });
+  registerLearningGate(w.registry, { key: 'spark', prerequisites: { race: 'elf', class: 'warrior' } });
+  unchanged(w, () => w.learned.learn('spark'), /Requires race elf.*Requires class warrior/);
+  for (const kind of ['race', 'class']) {
+    const x = world(); registerLearningGate(x.registry, { key: 'spark', prerequisites: { [kind]: kind === 'race' ? 'elf' : 'warrior' } });
+    unchanged(x, () => x.learned.learn('spark'), /Character service required/);
+    assert.throws(() => x.learned.available(), /Character service required/);
+  }
+  const x = world(); assert.throws(() => new LearnedSystem({ ...x, character: {} }), /CharacterSystem/);
+});
+
+test('learning identity vocabulary accepts only one nonempty key per kind and leaves rejected registration ungated', () => {
+  for (const kind of ['race', 'class']) for (const value of ['', [], ['elf'], null, 5, {}]) {
+    const w = world();
+    assert.throws(() => registerLearningGate(w.registry, { key: 'spark', prerequisites: { [kind]: value } }));
+    // A failed gate registration must not leave an invisible restriction installed.
+    w.learned.learn('spark'); assert.equal(w.learned.knows('spark'), true);
   }
 });
