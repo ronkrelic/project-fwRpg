@@ -125,6 +125,142 @@ function world(populate = true) {
     quests.start('journey'); quests.progress('journey', 'herbs', 2); quests.progress('journey', 'home', 1);
     dialogue.begin('hello'); dialogue.choose('agree'); dialogue.begin('hello');
     trading.buy('potion', 2);
+ * Whole-save contracts across real authorities, plus hostile adapter probes.
+ * Manual time and seeded initiative make a resumed fight comparable to an
+ * uninterrupted run. Fixtures deliberately start empty on the receiving side:
+ * accidentally binding old instances must not pass as a successful restore.
+ * @module tests/savegame
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventBus } from '../src/core/events.js';
+import { ManualClock } from '../src/core/clock.js';
+import { SeededRandom } from '../src/core/random.js';
+import { SerialIdGenerator } from '../src/core/identity.js';
+import { DefinitionRegistry } from '../src/core/registry.js';
+import { InventoryLedger, registerItem } from '../src/systems/items.js';
+import { StatBlock, registerStat } from '../src/systems/stats.js';
+import { EquipmentLoadout, registerSlot } from '../src/systems/equipment.js';
+import { LevelState, registerCurve } from '../src/systems/leveling.js';
+import { LearnedSystem, registerLearningGate } from '../src/systems/learned.js';
+import { TalentSystem, registerTalent } from '../src/systems/talents.js';
+import { FactionSystem, registerFaction } from '../src/systems/factions.js';
+import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
+import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { QuestLog, registerQuest } from '../src/systems/quests.js';
+import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
+import { Vendor, registerVendor } from '../src/systems/trading.js';
+import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
+import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
+import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
+import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
+
+/** Make a key-based pair fixture; state lives in the adapter, never the coordinator. */
+function manifest(entries) {
+  return { entries, saveOrder: entries.map(e => e.key), restoreOrder: entries.map(e => e.key) };
+}
+/** A constructor adapter returns detached data to make order/failure tests obvious. */
+function pair(key, value = { n: 1 }) {
+  return { key, snapshot: () => value, restore: state => structuredClone(state) };
+}
+/** Build all fifteen stateful systems and a second actor with the SAME authored data. */
+function world(populate = true) {
+  const registry = new DefinitionRegistry(); const events = new EventBus();
+  const clock = new ManualClock(1000); const random = new SeededRandom(1);
+  for (const [key, base] of [['power', 2], ['hpMax', 20], ['initiative', 0]]) {
+    registerStat(registry, { key, name: key, base });
+  }
+  // Identity packages use an orthogonal stat, preserving the existing fight assertions.
+  registerStat(registry, { key: 'heritage', name: 'Heritage', base: 0 });
+  registerRace(registry, { key: 'elf', name: 'Elf', modifiers: [{ stat: 'heritage', value: 1 }] });
+  registerRace(registry, { key: 'human', name: 'Human', modifiers: [] });
+  registerClass(registry, { key: 'warrior', name: 'Warrior', modifiers: [{ stat: 'heritage', value: 2 }] });
+  registerClass(registry, { key: 'commoner', name: 'Commoner', modifiers: [] });
+  registerItem(registry, { key: 'potion', name: 'Potion', stackable: true, maxStack: 10 });
+  registerSlot(registry, { key: 'hand', name: 'Hand' });
+  registerItem(registry, { key: 'sword', name: 'Sword', stackable: false,
+    equipment: { slot: 'hand', effects: [{ key: 'power', type: 'flat', value: 3 }] } });
+  registerCurve(registry, { key: 'growth', name: 'Growth', thresholds: [0, 10, 100],
+    growth: [[], [{ key: 'power', amount: 2 }, { key: 'hpMax', amount: 5 }], []] });
+  registerPool(registry, { key: 'hp', name: 'Health', stat: 'hpMax', regen: 0.1 });
+  registerEffect(registry, { key: 'boon', name: 'Boon', stacking: 'refresh', duration: 100,
+    effects: [{ key: 'power', type: 'flat', value: 4 }] });
+  registerAbility(registry, { key: 'rally', name: 'Rally', cooldown: 50,
+    applications: [{ effect: 'boon', to: 'self' }], costs: [{ pool: 'hp', amount: 3 }] });
+  // A separately learned ability and a talent grant share one knowledge authority.
+  for (const key of ['insight', 'focus']) registerAbility(registry, { key, name: key, cooldown: 0,
+    applications: [{ effect: 'boon', to: 'self' }] });
+  registerQuest(registry, { key: 'journey', name: 'Journey', stages: [
+    { key: 'gather', name: 'Gather', objectives: [{ key: 'herbs', description: 'Herbs', count: 2 }] },
+    { key: 'return', name: 'Return', objectives: [{ key: 'home', description: 'Home', count: 3 }] }
+  ] });
+  registerDialogue(registry, { key: 'hello', name: 'Hello', entry: 'entry', nodes: [
+    { key: 'entry', speaker: 'guide', lines: ['Hello'], choices: [{ key: 'agree', end: true,
+      effects: [{ type: 'setFlag', flag: 'met', value: true }] }] }
+  ] });
+  registerVendor(registry, { key: 'shop', name: 'Shop', currencyKey: 'gold',
+    stock: [{ itemKey: 'potion', buyPrice: 7, count: 4 }] });
+  registerEncounter(registry, { key: 'fight', name: 'Fight', initiativeStat: 'initiative', sides: ['party', 'enemy'] });
+  const stats = new StatBlock({ registry, events, ids: new SerialIdGenerator('stat'), keys: ['power', 'hpMax', 'initiative', 'heritage'] });
+  const character = new CharacterSystem({ races: registry, classes: registry, stats, events });
+  character.create({ name: populate ? 'Hero' : 'Receiver', race: populate ? 'elf' : 'human', class: populate ? 'warrior' : 'commoner' });
+  const enemy = new StatBlock({ registry, events, ids: new SerialIdGenerator('enemy'), keys: ['power', 'hpMax', 'initiative'] });
+  const items = new InventoryLedger({ registry, events, ids: new SerialIdGenerator('item') });
+  const equipment = new EquipmentLoadout({ registry, items: registry, ledger: items, stats, events, slots: ['hand'] });
+  const leveling = new LevelState({ registry, stats, events, curve: 'growth' });
+  // A stat irrelevant to the existing combat expectations isolates this additive fixture.
+  registerTalent(registry, { key: 'steadfast', name: 'Steadfast', prerequisites: {},
+    effects: [{ key: 'initiative', type: 'flat', value: 2 }], grants: ['rally'] });
+  registerTalent(registry, { key: 'focus-study', name: 'Focus study', prerequisites: {}, effects: [], grants: ['focus'] });
+  const talents = new TalentSystem({ character, registry, stats, leveling, events });
+  const learned = new LearnedSystem({ character, registry, stats, leveling, talents, events });
+  talents.bindLearned(learned);
+  const targets = r => new Map([['hero', r.stats], ['foe', r.enemy]]);
+  const pools = new PoolSystem({ registry, targets: targets({ stats, enemy }), clock, events });
+  pools.open('hero', 'hp'); pools.open('foe', 'hp');
+  const abilities = new AbilitySystem({ effects: registry, abilities: registry, targets: targets({ stats, enemy }),
+    self: 'hero', clock, events, ids: new SerialIdGenerator('effect'), pools });
+  const quests = new QuestLog({ registry, events, ledger: items, items: registry, leveling });
+  const dialogue = new DialogueRunner({ registry, events, stats, ledger: items, leveling, quests });
+  const trading = new Vendor({ key: 'shop', registry, events, ledger: items });
+  const encounters = new EncounterSystem({ registry, events, random });
+  // Reputation is an independent character authority, not a derived story flag.
+  registerFaction(registry, { key: 'guild', name: 'Guild' });
+  const factions = new FactionSystem({ registry, events });
+  // An untimed grant never runs during restore; only this node's cooldown is saved.
+  registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
+  const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
+  const systems = { character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const authored = createDefaultManifest(systems);
+  // Additional actors are ordinary manifest entries, not new coordinator fields.
+  authored.entries.push({ key: 'enemy', system: enemy });
+  for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
+  const coordinator = new SaveGame({ manifest: authored, events });
+  const services = {
+    character: { races: registry, classes: registry },
+    gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
+    equipment: { registry, items: registry }, leveling: { registry },
+    pools: r => ({ registry, targets: targets(r), clock }),
+    abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
+    quests: { registry, items: registry }, trading: { registry }, dialogue: { registry },
+    encounters: r => ({ registry, random: new SeededRandom(999),
+      combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
+  };
+  if (populate) {
+    // Consume the same yield later to preserve the established fight/stock assertions.
+    gathering.harvest('spring'); items.remove('potion', 1);
+    factions.changeRep('guild', 65, 'story service');
+    items.add('potion', 2); items.setCurrency('gold', 100);
+    equipment.equip('hand', items.create('sword', { engraving: 'Remember' }).serial);
+    leveling.grantXp(12);
+    learned.learn('insight', 'trainer');
+    talents.syncFromLeveling(); talents.awardPoints(2, 'story'); talents.choose('steadfast');
+    // Current is not automatically raised by stat growth: explicitly heal at this seam.
+    pools.heal('hero', 'hp', 5, 'camp'); abilities.activate('rally');
+    pools.damage('hero', 'hp', 5, 'test'); clock.advance(5); abilities.tick(); pools.tick();
+    quests.start('journey'); quests.progress('journey', 'herbs', 2); quests.progress('journey', 'home', 1);
+    dialogue.begin('hello'); dialogue.choose('agree'); dialogue.begin('hello');
+    trading.buy('potion', 2);
     encounters.begin('fight', [...targets({ stats, enemy })].map(([identity, block], index) => ({
       identity, side: index ? 'enemy' : 'party', poolKey: 'hp', stats: block, pools })));
     encounters.advanceTurn();
@@ -186,8 +322,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all fourteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 14);
+test('default data excludes transient services and documents all fifteen fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -195,7 +331,7 @@ test('default data excludes transient services and documents all fourteen fresh 
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   // Factions is late and independent; retain the encounter author's final binding.
-  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-2), 'factions');
+  assert.equal(DEFAULT_MANIFEST.saveOrder.at(-3), 'factions');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-2), 'factions');
   assert.ok(Object.isFrozen(DEFAULT_MANIFEST.restoreOrder));
   const c = world(); const only = Object.fromEntries(DEFAULT_MANIFEST.entries.map(e => [e.key, c[e.key]]));
@@ -311,13 +447,13 @@ test('full save binds future talent grants to restored knowledge without replayi
 });
 
 // A different epoch proves that no absolute clock or off-line interval is saved.
-test('full fourteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
+test('full fifteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
   const a = world(); const b = world(false); const save = a.coordinator.save();
   b.clock.advance(90000);
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 14);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 15);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -333,3 +469,39 @@ test('full fourteen-entry save rebases gathering alongside abilities and binds o
   assert.deepEqual(a.items.snapshot(), old); assert.deepEqual(b.items.snapshot(), empty);
   assert.equal(b.gathering.canHarvest('spring').remainingMs, 0);
 });
+
+/** Identity must lead staging and must never reinstall recipes already restored by stats. */
+test('full fifteen-entry save restores character first and binds live identity gates to fresh peers', () => {
+  const a = world(); const b = world(false);
+  // Add gates to the receiving definitions only: historical restore must not teach.
+  registerLearningGate(b.registry, { key: 'focus', prerequisites: { race: 'elf', class: 'warrior' } });
+  registerTalent(b.registry, { key: 'identity-choice', name: 'Identity choice',
+    prerequisites: { race: 'elf', class: 'warrior' }, effects: [] });
+  const save = a.coordinator.save(); const order = [];
+  const services = { ...b.services };
+  for (const key of b.authored.restoreOrder) {
+    const old = services[key];
+    services[key] = restored => {
+      order.push(key);
+      if (key !== 'character') assert.deepEqual(restored.character.who(), save.character);
+      return typeof old === 'function' ? old(restored) : old;
+    };
+  }
+  const r = b.coordinator.restore(save, services);
+  assert.equal(order[0], 'character'); assert.equal(order.at(-1), 'encounters');
+  assert.deepEqual(save.character, { name: 'Hero', race: 'elf', class: 'warrior' });
+  assert.deepEqual(r.character.who(), save.character); assert.ok(Object.isFrozen(r.character.who()));
+  assert.equal(r.stats.get('heritage'), 3);
+  for (const source of ['race:elf', 'class:warrior']) {
+    assert.equal(r.stats.snapshot().modifiers.filter(m => m.source === source).length, 1);
+  }
+  assert.equal(r.learned.knows('focus'), false); // Unlocks do not teach, including on restore.
+  assert.equal(r.learned.available().find(row => row.key === 'focus').available, true);
+  r.talents.awardPoints(1, 'trainer');
+  assert.equal(r.talents.available().find(row => row.key === 'identity-choice').available, true);
+  assert.deepEqual(b.character.who(), { name: 'Receiver', race: 'human', class: 'commoner' });
+  // Old receiving identity is not accidentally wired into either fresh service.
+  assert.equal(b.learned.available().find(row => row.key === 'focus').available, false);
+  assert.throws(() => r.character.reclass('commoner'), /permanent/);
+});
+    
