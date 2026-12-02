@@ -42,3 +42,27 @@ This is original JavaScript work. The Unreal plugin AkumaVenom/Akuma-RPG-Framewo
 
 Licensing remains an owner decision; no LICENSE file has been added.
 
+
+## Fishing rides gathering
+
+Fishing is authored gathering data, not a twenty-fourth system, just as cooking
+rides crafting. See [tests/fishing.test.js](tests/fishing.test.js): river shallows
+and deep lake are nodes with fixed stackable catch bundles and independent
+cooldowns. An equipped rod supplies a plain equipment stat effect; the node's
+existing `statAtLeast` prerequisite reads that live capability. Unequipping the
+rod closes the gate. Only rods author that capability in the example; this is
+not a native item/tool predicate, durability policy, or a duplicate inventory.
+The same ledger carries the catch through a grilled-fish crafting recipe into
+consumption and health restoration. Probes remain pure; failed multi-yield
+catches grant nothing and start no cooldown. Saved remaining cooldowns rebase
+onto the injected clock, not elapsed offline time.
+
+Boundaries remain explicit: gathering gates support level, stat and talent
+requirements, not bait-item ownership. Harvest does not consume bait. A normal
+crafting recipe can exchange bait for fish atomically, but it has no spot
+cooldown; calling crafting and gathering separately is not an atomic cast.
+Bait ownership/consumption tied to a cast therefore remains a seam, alongside
+rarity rolls (these catches are deterministic, not weighted tables),
+depletion/respawn, fishing skill/XP, weather/time gating through the calendar
+seam, and the rendering-era minigame. No random policy, new state authority,
+save-format label, or fishing production module is introduced here.
