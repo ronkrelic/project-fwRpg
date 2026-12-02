@@ -13,6 +13,31 @@ Designed and Made by Relic & Ember Studios
 - Prove every system with automated tests.
 - Inject time and randomness into consuming systems; never read ambient time or randomness there.
 
+## Networking era: the host boundary
+
+The first piece is [the host contract](src/hosts/contract.js),
+[LocalHost](src/hosts/local-host.js) and [TickRunner](src/hosts/tick-runner.js).
+The game submits plain-data wishes, receives ordinary events and snapshots,
+and advances ticks through one face; it never talks to a network. The direction
+in this same repo is LocalHost for solo (in-process, zero network), ConsensusHost
+for 2-4 player deterministic P2P co-op, and ServerHost for 30-40 player authoritative
+online play. Only LocalHost exists here: no networking or new gameplay system.
+
+Hosts are not systems and own no durable truth. The census remains **33 systems
+and 25 saved authorities**; its Todo remains **None**. Host/session/connection
+state is momentary and unsaved. Snapshots use SaveGame.save(); restore uses
+SaveGame.restore(), then the game rebuilds the host and callbacks around ALL
+fresh authorities. Clock remains unsaved, following the existing calendar policy.
+
+Construct LocalHost with {events, savegame, clock, applyWish, hooks?, validateWish?}.
+submit({operation, ...gameData}) returns {accepted, operation}; optional authored
+boolean validation names refusals, otherwise every valid wish accepts. tick(ms)
+drains its starting batch FIFO, calls public clock.advance(ms), then synchronous
+game hooks in authored order. Wishes arriving during a tick wait for the next;
+systems still assume no loop. Save between operations. There is no timer,
+ambient randomness, DOM, Node API or server dependency. See the modules for
+failure/reentry rules and [real-system proofs](tests/hosts.test.js).
+
 ## Core transaction coordinator
 
 [src/core/transactions.js](src/core/transactions.js) is stateless core machinery,
