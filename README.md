@@ -64,7 +64,7 @@ clearly labeled minimal non-production counter authority, live in
 
 ## Status
 
-The 27 systems in `src/systems/` are implemented and tested on the Phase 0 core.
+The 28 systems in `src/systems/` are implemented and tested on the Phase 0 core.
 The patterns below compose those systems; they are not additional gameplay systems.
 The transaction coordinator is core machinery, not a gameplay system.
 Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
@@ -78,6 +78,7 @@ Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployme
 - **abilities** — Authored abilities and effects, timed lifetimes, cooldowns and preflighted pool costs.
 - **pools** — Current resources, explicit damage/healing, regeneration and payment against stat-derived maxima.
 - **combat** — Stateless d20 attack and saving-throw resolution over injected stats, pools and randomness.
+- **slayer** — Game-authored target assignments, thin kill progress, deferred reward claims and consecutive-task streaks.
 - **quests** — Explicit objective progression, stage transitions and deferred ordered reward claims.
 - **dialogue** — Per-character conversations with live conditions, ordered effects and persistent story flags.
 - **trading** — Authored vendor prices, buying/selling and persistent finite stock.
@@ -111,7 +112,6 @@ These capabilities are not built yet; these descriptions mark seams, not promise
 - **Spawning** — Authored creation and lifecycle rules for world entities, with explicit game-owned placement and respawn policy.
 - **AI/NPC behavior** — Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed.
 - **Settlements** — Authored settlement state and lifecycle without duplicating inventory, groups or faction standings.
-- **Slayer tasks** — Authored assigned-target objectives and reward rules composed with explicit quest progression.
 - **Mounts** — Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game.
 - **Battle pets** — Persistent companion ownership and progression, distinct from deliberately unsaved summons.
 - **NPC player-level scaling** — Authored rules deriving NPC stat packages from player level without a second stat authority.
@@ -146,10 +146,10 @@ Like summons, targeting is stateful but deliberately UNSAVED: no snapshot,
 restore or manifest entry. On load, discard the old targeting authority and
 construct a fresh empty `TargetingSystem({ events })` alongside the restored
 graph; re-derive hostility and sight. Restore does not clear an unrelated old
-instance for the game. Targeting adds no saved authority; the default manifest has nineteen entries.
+instance for the game. Targeting adds no saved authority; the default manifest has twenty entries.
 `tests/targeting.test.js` proves the lifecycle and this real save/restore path.
 
-Groups is the eighteenth saved authority added; hotbar made nineteen. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
+Groups is the eighteenth saved authority added; hotbar made nineteen and slayer makes twenty. Slayer follows the quest-side save seam without linked payout state. Both save and restore orders end with achievements, groups, hotbar, then encounters. Subgroups are deferred to a game that wants them.
 
 ## Run tests
 
@@ -313,7 +313,7 @@ survive; no destroy/re-mint is involved. Wear and repair both publish synchronou
 frozen `item.updated` records after commit. Listeners may read committed state,
 not mutate linked authorities; listener failure is not rollback. Worn and broken
 instances survive JSON save/restore through the existing items manifest entry
-as one of the nineteen default authorities, with no durability adapter or new
+as one of the twenty default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
 **Atomic material-cost repair is closed.** The appended paid-repair pattern in
@@ -347,3 +347,38 @@ still exchanges stacks; unique outputs and existing-serial edits are not recipe
 vocabulary. Repair required no production change; only gathering gained additive
 transaction participation for the fishing closure. No save-format version or
 migration, manifest entry, dependency, or transaction-level event was added.
+
+## Slayer tasks
+
+Instantiate `SlayerSystem({ events })` from `src/systems/slayer.js`.
+`assign({ kind, required, reward })` accepts game-authored JSON; NPC selection is
+outside the framework. `recordKill(kind)` counts one matching kill only while
+that assignment is live. Unmatched kills and kills without a live task return
+false without history or events. Completion retains the same task as
+`completed-unclaimed`; a second assign refuses until claim or cancel.
+`claim()` returns the detached frozen reward payload, clears the slot and
+increments `streak`. It never grants inventory. `cancel()` abandons either task
+status and resets the streak. Read `task`, `streak`, or a detached `snapshot()`.
+
+For atomic payout capture `slayer.task.reward` first, then call
+`runTransaction([{ name: 'claim', authority: slayer, request: { type: 'claim' } },
+{ name: 'reward', authority: items, request: [{ type: 'add', item: reward.item,
+count: reward.count }] }])` for a game-authored reward of that shape. Slayer is
+blind to its meaning: the game translates any other payload into the appropriate
+authority requests. Never call ordinary claim before this transaction. Cancel
+can similarly enroll `{type:'cancel'}`; assignment and kill support
+`{type:'assign',task}` and `{type:'recordKill',kind}`. Planning refuses before
+any installation or publication, including a failed inventory reward plan.
+
+Ordinary frozen receipts are `slayer.assigned`, `slayer.progressed`,
+`slayer.completed`, `slayer.claimed` and `slayer.cancelled`; transactions
+publish these same events only after every participant installs. Assignment,
+progress and completion carry the task; claim/cancel carry `{task,streak}`.
+Claim and cancel observers see the open slot. The twentieth default saved
+authority preserves live/completed-unclaimed task data and streak without
+replaying kills or paying rewards. Restore services are `slayer: {}`; the
+savegame coordinator supplies the staged events bus.
+
+The seven TODO capabilities above remain unbuilt. See [FEATURE_MATRIX](FEATURE_MATRIX.md)
+for the implementation coverage index and [slayer tests](tests/slayer.test.js)
+for executable lifecycle and transaction contracts.
