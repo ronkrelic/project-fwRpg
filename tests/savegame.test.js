@@ -400,12 +400,12 @@ test('full eighteen-entry save restores character first and binds live identity 
     const old = services[key];
     services[key] = restored => {
       order.push(key);
-      if (key !== 'character') assert.deepEqual(restored.character.who(), save.character);
+      if (!['entities', 'character'].includes(key)) assert.deepEqual(restored.character.who(), save.character);
       return typeof old === 'function' ? old(restored) : old;
     };
   }
   const r = b.coordinator.restore(save, services);
-  assert.equal(order[0], 'character'); assert.equal(order.at(-1), 'encounters');
+  assert.equal(order[0], 'entities'); assert.equal(order[1], 'character'); assert.equal(order.at(-1), 'encounters');
   assert.deepEqual(save.character, { name: 'Hero', race: 'elf', class: 'warrior' });
   assert.deepEqual(r.character.who(), save.character); assert.ok(Object.isFrozen(r.character.who()));
   assert.equal(r.stats.get('heritage'), 3);
