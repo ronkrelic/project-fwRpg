@@ -11,6 +11,7 @@
  * @module systems/items
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
+import { assertTransactionWritable, runTransaction } from '../core/transactions.js';
 import { SerialIdGenerator } from '../core/identity.js';
 
 /** Require an integer quantity without precision loss. */
@@ -66,6 +67,7 @@ export class InventoryLedger {
   #events;
   #ids;
   #capacity;
+  #plans = new WeakMap();
   #stacks = new Map();
   #instances = new Map();
   #counters = new Map();
@@ -140,6 +142,7 @@ export class InventoryLedger {
    * @returns {void} No result. @throws {Error} Invalid/duplicate/missing IDs or capacity exceeded; no mutation.
    */
   setCapacityExemptions(source, serials) {
+    this.#assertWritable();
     assertKey(source);
     if (!Array.isArray(serials)) throw new TypeError('Exemption serials required');
     const next = new Set();
@@ -184,6 +187,7 @@ export class InventoryLedger {
    * @param {string} key Stackable key. @param {number} count Positive safe integer.
    * @returns {number} New total. @throws {Error} Unknown/wrong type, invalid quantity, overflow or full capacity. */
   add(key, count = 1) {
+    this.#assertWritable();
     if (!this.#definition(key).stackable) throw new Error('Use create for unique items: ' + key);
     if (!this.canAdd(key, count)) throw new RangeError('Inventory capacity exceeded');
     // All validation precedes this write, so failed adds cannot leave partial stock.
@@ -197,6 +201,7 @@ export class InventoryLedger {
    * @param {string} key Unique item key. @param {object} data JSON instance fields (separate from identity).
    * @returns {object} Frozen {key, serial, data}. @throws {Error} Invalid data/type, full capacity or exhausted/duplicate ID. */
   create(key, data = {}) {
+    this.#assertWritable();
     if (this.#definition(key).stackable) throw new Error('Use add for stackable items: ' + key);
     const stored = copyData(data);
     if (!stored || typeof stored !== 'object' || Array.isArray(stored)) throw new TypeError('Instance data must be an object');
@@ -224,6 +229,7 @@ export class InventoryLedger {
    * @throws {Error|TypeError} Unknown serial or invalid payload; no mutation/event.
    */
   updateInstanceData(serial, data) {
+    this.#assertWritable();
     assertKey(serial);
     const previous = this.#instances.get(serial);
     if (!previous) throw new Error('Unknown instance: ' + serial);
@@ -236,8 +242,8 @@ export class InventoryLedger {
     // Observers must not mutate linked authorities; a throwing observer cannot
     // undo this committed update. EventBus isolates listener exceptions.
     this.#emit('item.updated', instance);
-    // Single-ledger operation only: transact's draft command set is unchanged.
-    // Any future two-ledger atomic edit needs a separate owner-ruled addition.
+    // The fifth amendment also stages this exact verb through planTransaction;
+    // its legacy direct-call return value and notification remain unchanged.
     return instance;
   }
 
@@ -245,6 +251,7 @@ export class InventoryLedger {
    * @param {string} key Stackable key. @param {number} count Positive safe integer.
    * @returns {number} Remaining total. @throws {Error} Unknown/wrong type, invalid count or insufficient stock. */
   remove(key, count = 1) {
+    this.#assertWritable();
     if (!this.#definition(key).stackable) throw new Error('Use removeInstance for unique items: ' + key);
     quantity(count);
     const total = this.count(key) - count;
@@ -260,6 +267,7 @@ export class InventoryLedger {
    * @param {string} serial Exact generated identity.
    * @returns {object} Removed immutable instance. @throws {Error} Invalid or absent serial. */
   removeInstance(serial) {
+    this.#assertWritable();
     assertKey(serial);
     const instance = this.#instances.get(serial);
     if (!instance) throw new Error('Unknown instance: ' + serial);
@@ -289,6 +297,7 @@ export class InventoryLedger {
    * @throws {Error} Invalid definition/serial/data, collision or capacity; no mutation.
    */
   importInstance(instance) {
+    this.#assertWritable();
     const stored = copyData(instance);
     if (!stored || Object.keys(stored).sort().join(',') !== 'data,key,serial') throw new TypeError('Instance record required');
     const { key, serial, data } = stored;
@@ -334,49 +343,103 @@ export class InventoryLedger {
     const plan = copyData(commands);
     if (!plan || Object.keys(plan).sort().join(',') !== 'destination,source'
       || !Array.isArray(plan.source) || !Array.isArray(plan.destination)) throw new TypeError('Transaction command arrays required');
-    source.#exchanging = true; destination.#exchanging = true;
-    try {
-      const notices = [];
-      const ledgers = [source, destination];
-      const drafts = ledgers.map(ledger => InventoryLedger.restore(ledger.snapshot(), {
-        registry: ledger.#registry, events: { publish(topic, payload) { notices.push([ledger, topic, payload]); return []; } }
-      }));
-      notices.length = 0; // Staging restore is not a live replacement notification.
-      for (const [index, side] of ['source', 'destination'].entries()) {
-        const draft = drafts[index];
-        try {
-          for (const command of plan[side]) {
-            const shapes = { add: 'count,item,type', remove: 'count,item,type', removeInstance: 'serial,type',
-              importInstance: 'instance,type', changeCurrency: 'delta,name,type' };
-            if (!command || !Object.hasOwn(shapes, command.type)
-              || Object.keys(command).sort().join(',') !== shapes[command.type]) throw new TypeError('Invalid transaction command');
-            try {
-              if (command.type === 'add') draft.add(command.item, command.count);
-              else if (command.type === 'remove') draft.remove(command.item, command.count);
-              else if (command.type === 'removeInstance') draft.removeInstance(command.serial);
-              else if (command.type === 'importInstance') draft.importInstance(command.instance);
-              else draft.changeCurrency(command.name, command.delta);
-            } catch (cause) {
-              // Preserve the failing operation/key as well as the side. In
-              // particular, a generic quantity error must identify its counter.
-              const key = command.item ?? command.serial ?? command.name ?? command.instance?.serial;
-              throw new Error(command.type + ' ' + key + ': ' + cause.message, { cause });
-            }
-          }
-          // Slot totals, not only individual counts, must remain exactly representable.
-          if (!Number.isSafeInteger(draft.usedCapacity)) throw new RangeError('Capacity arithmetic overflow');
-        } catch (cause) { throw new Error('Ledger transaction ' + side + ': ' + cause.message, { cause }); }
+    // Compatibility wrapper: the original command vocabulary and side names stay
+    // intact, but the general coordinator now owns commit/publication ordering.
+    for (const side of ['source', 'destination']) {
+      for (const command of plan[side]) {
+        if (command?.type === 'updateInstanceData') throw new TypeError('Invalid transaction command');
       }
-      if (validateOnly) return;
-      // These assignments cannot call game code or fail. Never interleave events.
-      for (let i = 0; i < ledgers.length; i++) {
-        ledgers[i].#stacks = drafts[i].#stacks;
-        ledgers[i].#instances = drafts[i].#instances;
-        ledgers[i].#counters = drafts[i].#counters;
-        ledgers[i].#exemptions = drafts[i].#exemptions;
+    }
+    runTransaction([
+      { name: 'Ledger transaction source', authority: source, request: plan.source },
+      { name: 'Ledger transaction destination', authority: destination, request: plan.destination }
+    ], { validateOnly });
+  }
+
+  /**
+   * Fifth additive amendment: importInstance preserved identity, transact staged
+   * two ledgers, updateInstanceData preserved identity while replacing payloads;
+   * now those same draft/install/publish idioms join ANY authority's transaction.
+   * Planning never mutates this ledger, its generator, or an earlier plan's draft.
+   * All refusals happen NOW. No arbitrary callback or identity allocation is a
+   * command: create would require an explicit generator-commit policy.
+   * @param {object[]} commands Ordered legacy transact commands plus
+   * {type:'updateInstanceData',serial,data} for complete replacement JSON data.
+   * @param {object} previous Optional same-authority token supplied by coordinator.
+   * @returns {object} Frozen opaque token; representations remain ledger-private.
+   * @throws {Error} Invalid command, data, identity, capacity, stock or reentry.
+   */
+  planTransaction(commands, previous) {
+    if (this.#exchanging) throw new Error('Ledger exchange already in progress');
+    const input = copyData(commands);
+    if (!Array.isArray(input)) throw new TypeError('Transaction command array required');
+    const prior = previous === undefined ? null : this.#plans.get(previous);
+    if (previous !== undefined && !prior) throw new TypeError('Unknown ledger plan');
+    const notices = [];
+    // Restore only into a disposable authority with a private event collector.
+    // Repeated enrollment starts from the prior draft WITHOUT editing that draft.
+    const draft = InventoryLedger.restore((prior?.draft ?? this).snapshot(), {
+      registry: this.#registry,
+      events: { publish(topic, payload) { notices.push([topic, payload]); return []; } }
+    });
+    notices.length = 0; // ledger.restored is staging, not a gameplay notification.
+    for (const command of input) {
+      const shapes = { add: 'count,item,type', remove: 'count,item,type',
+        removeInstance: 'serial,type', importInstance: 'instance,type',
+        changeCurrency: 'delta,name,type', updateInstanceData: 'data,serial,type' };
+      if (!command || !Object.hasOwn(shapes, command.type)
+        || Object.keys(command).sort().join(',') !== shapes[command.type]) throw new TypeError('Invalid transaction command');
+      try {
+        if (command.type === 'add') draft.add(command.item, command.count);
+        else if (command.type === 'remove') draft.remove(command.item, command.count);
+        else if (command.type === 'removeInstance') draft.removeInstance(command.serial);
+        else if (command.type === 'importInstance') draft.importInstance(command.instance);
+        else if (command.type === 'updateInstanceData') draft.updateInstanceData(command.serial, command.data);
+        else draft.changeCurrency(command.name, command.delta);
+      } catch (cause) {
+        const key = command.item ?? command.serial ?? command.name ?? command.instance?.serial;
+        throw new Error(command.type + ' ' + key + ': ' + cause.message, { cause });
       }
-      for (const [ledger, topic, payload] of notices) ledger.#emit(topic, payload);
-    } finally { source.#exchanging = false; destination.#exchanging = false; }
+    }
+    if (!Number.isSafeInteger(draft.usedCapacity)) throw new RangeError('Capacity arithmetic overflow');
+    const token = Object.freeze({});
+    // A WeakMap keeps drafts and notices opaque, transient and out of snapshots.
+    this.#plans.set(token, { draft, notices });
+    return token;
+  }
+
+  /**
+   * Install a token produced above in this same synchronous coordinator call.
+   * LAW: installing never refuses. Only private assignments live here; all
+   * validation ran in planTransaction. Invalid/stale tokens are programmer bugs,
+   * not recoverable gameplay refusals. Hand-editors: no events or callbacks here.
+   * @param {object} plan Valid opaque token. @returns {void} No result.
+   * @throws {Error} Only a contract defect; no compensation is attempted.
+   */
+  installTransaction(plan) {
+    const { draft } = this.#plans.get(plan);
+    this.#stacks = draft.#stacks;
+    this.#instances = draft.#instances;
+    this.#counters = draft.#counters;
+    this.#exemptions = draft.#exemptions;
+  }
+
+  /**
+   * Publish only this operation's ordinary notices, after ALL installs.
+   * Payloads were copied/frozen by the draft's existing mutation verbs; no restore
+   * or transaction event escapes. EventBus isolates throwing observers. Linked
+   * authorities stay guarded until the LAST participant has finished publishing.
+   * @param {object} plan Valid opaque token. @returns {void} No result.
+   * @throws {Error} Only a broken participant/event-service contract.
+   */
+  publishTransaction(plan) {
+    for (const [topic, payload] of this.#plans.get(plan).notices) this.#events.publish(topic, payload);
+  }
+
+  /** Refuse ordinary mutation of this linked authority before any write. */
+  #assertWritable() {
+    assertTransactionWritable(this);
+    if (this.#exchanging) throw new Error('Ledger exchange already in progress');
   }
 
   /** @returns {number} Total units of a registered type, zero if absent.
@@ -420,6 +483,7 @@ export class InventoryLedger {
    * @param {string} name Currency name. @param {number} value Nonnegative safe integer.
    * @returns {number} Balance. @throws {Error} Invalid name or value; no state change on error. */
   setCurrency(name, value) {
+    this.#assertWritable();
     assertKey(name);
     quantity(value, 0);
     const previous = this.currency(name);
@@ -434,6 +498,7 @@ export class InventoryLedger {
    * @param {string} name Currency name. @param {number} delta Signed safe integer.
    * @returns {number} New balance. @throws {Error} Invalid delta, overdraft or overflow. */
   changeCurrency(name, delta) {
+    this.#assertWritable();
     // Reuse the set path so debits, credits and absolute assignments share validation/events.
     if (!Number.isSafeInteger(delta)) throw new RangeError('Invalid currency delta');
     return this.setCurrency(name, this.currency(name) + delta);
@@ -474,6 +539,7 @@ export class InventoryLedger {
    * rejected exchanges change nothing and publish nothing.
    */
   exchangeStack(key, count, currency, delta) {
+    this.#assertWritable();
     if (this.#exchanging) throw new Error('Ledger exchange already in progress');
     const batch = typeof key === 'object' && key !== null;
     let recipe; let outputs;

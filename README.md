@@ -13,6 +13,55 @@ Designed and Made by Relic & Ember Studios
 - Prove every system with automated tests.
 - Inject time and randomness into consuming systems; never read ambient time or randomness there.
 
+## Core transaction coordinator
+
+[src/core/transactions.js](src/core/transactions.js) is stateless core machinery,
+not a gameplay system: no manifest entry, snapshot, save-format label or new
+transaction-level event. Import `runTransaction` and pass an ordered array of
+`{name, authority, request}` operations. Names identify refusals. An empty array
+is a successful no-op. `{validateOnly: true}` plans and discards without installing
+or publishing. Calls are synchronous; nesting during planning, installation or
+publication refuses clearly.
+
+A system joins by implementing three methods on the enrolled authority:
+
+- `planTransaction(request, previousPlan)` validates NOW and returns a frozen,
+  opaque token. It never mutates live state, consumes identities or publishes.
+  On repeated enrollment of that authority, the coordinator passes its previous
+  token; the new plan stages cumulative state without modifying the old plan.
+- `installTransaction(plan)` installs that validated cumulative state without
+  events, callbacks or further refusals. **Planning never mutates; installing
+  never refuses.** An install exception is a BUG: it propagates loudly, state may
+  be partially applied, and there is no catch-and-compensate or silent undo.
+- `publishTransaction(plan)` publishes only that operation's normal events,
+  using deeply frozen payloads and synchronous EventBus observer isolation.
+  Every install completes in enrollment order BEFORE any publication begins;
+  publications then follow enrollment order. No `tx.committed` is emitted.
+
+This is invisible atomicity: normal event order and payloads are unchanged, but
+no observer sees some authorities committed and others not. Throwing observers
+do not undo committed installs. Observers must not mutate linked authorities.
+Each authority guards its ordinary mutation entry points with
+`assertTransactionWritable(this)`; the coordinator holds all participant guards
+through the final publication. Tokens are authority-private, transient, and
+only for the immediate synchronous call, never saved or replayed.
+
+InventoryLedger's fifth additive amendment follows importInstance, transact,
+and updateInstanceData. Its planner accepts ordered commands `add`, `remove`,
+`removeInstance`, `importInstance`, `changeCurrency` and
+`{type:'updateInstanceData', serial, data}`. It reuses disposable ledger drafts,
+normal validation, and copy/freeze replacement semantics. No arbitrary mutation
+callback or identity-allocating create command is accepted. Existing direct
+APIs retain their shapes; the legacy two-ledger transact wrapper retains its
+original command vocabulary and delegates ordering to the coordinator.
+
+Banking transfer now enrolls source and destination ledger plans directly plus
+a stateless final receipt notification. The bank's own proposal rules, receipt,
+ledger event order and `bank.transferred` event stay the same. Banking's existing
+tests remain untouched. Coordinator and cross-authority proofs, including one
+clearly labeled minimal non-production counter authority, live in
+[tests/transactions.test.js](tests/transactions.test.js).
+
 ## Status
 
 Twenty-seventh gameplay system: hotbar (abilities and items on the belt, free rebinding, volatile selection, referential integrity) joins targeting (game-asserted directed sight, LOS-enforced acquisition, volatile by design; unsaved like summons) joins groups (exclusive membership, explicit lifecycle, authored roles; leader is a role) joins achievements (authored catalog, per-character earned registry, permanent by design) joins banking (cross-ledger transfers; vaults are ordinary ledgers) joins summons (independent temporary packages; deliberately unsaved) joins consumption (stateless; cooking rides crafting recipe data) joins calendar (stateless) joins conditions joins character identity joins gathering/harvesting joins learned abilities joins factions/reputation joins crafting joins talents/choice joins the save coordinator joins encounters/turn structure joins trading/vendors with authored prices and persistent finite stock joins dialogue with live conditions, ordered effects and persistent story flags joins quests with explicit progression and deferred reward claims, combat resolution, d20-style, resource pools, damage/healing and ability costs, abilities and effects, leveling, equipment, stats and the headless item and inventory ledger, implemented and tested on the Phase 0 core. Worn gear is capacity-free. Remaining gameplay systems come before rendering. No UI, HTML, or Pages deployment is included.
@@ -136,8 +185,9 @@ The ledger remains the sole identity/data authority for what it holds; read-stat
 and inscriptions deserve mint-time validation and isolation. The synchronous
 `item.updated` event carries frozen `{key, serial, data}` after commit. Observers
 must not mutate linked authorities; a throwing listener does not undo the update.
-This is a purely additive single-ledger verb: the transaction/draft command set
-is unchanged. Any future two-ledger atomic edit needs a separate owner ruling.
+The direct single-ledger verb remains unchanged. The fifth additive amendment
+also stages this replacement through the core coordinator; legacy two-ledger
+transact commands retain their original vocabulary.
 
 ## Durability and repair ride instance data
 
@@ -170,19 +220,14 @@ instances survive JSON save/restore through the existing items manifest entry
 beside all seventeen default authorities, with no durability adapter or new
 save-format label. Swap the restored graph together as usual.
 
-**Honest paid-repair boundary (owner ruling required for atomicity):** crafting
-only exchanges stacks; a unique sword output rejects, and recipes have no
-existing-serial data-edit verb. An explicit `items.remove('iron', 2)` followed
-by `updateInstanceData` preserves identity and works for an ordinary game flow,
-but these are TWO commits, NOT an atomic repair transaction. A debit observer
-can see paid materials with the sword still broken; a later invalid edit leaves
-the debit committed. A failed debit must stop the game before repair. Prechecking
-or reversing the order does not create rollback. Banking's `transact` path
-covers two-ledger transfers, not a remove-plus-instance-data-update command.
-If atomic material-cost repair is required, that is the exact remaining seam.
-The smallest candidate is an owner-authorized single-ledger staged operation
-that validates a material debit and replacement data for a held serial before
-committing both, then publishes only after commit. It is described, NOT built:
-no production file, crafting recipe vocabulary or transaction command changed.
-The base wear/broken/same-serial repair/persistence pattern holds; stronger
-atomic paid repair does not follow from today's composition.
+**Honest paid-repair boundary:** the general core transaction coordinator has
+landed. It can stage material removals and complete same-serial instance-data
+replacement together, installing all state before any observer runs. Crafting
+still exchanges stacks; unique outputs and existing-serial edits are not recipe
+vocabulary. Calling remove followed by updateInstanceData directly remains TWO
+commits, not an atomic repair. The durability material-repair and fishing
+bait-per-cast pattern closures build on the coordinator next; neither pattern
+closure is part of this build. The base wear/broken/same-serial repair/persistence
+pattern remains unchanged. The generic compound dry run is proved in
+[tests/transactions.test.js](tests/transactions.test.js), not substituted for
+those later game-policy examples.

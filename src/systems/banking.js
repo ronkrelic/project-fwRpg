@@ -14,7 +14,7 @@
  * or access control. Guild ranks/permissions belong to a future guild system;
  * games must authorize access BEFORE calling this verb. No timers live here.
  *
- * Atomicity delegates to InventoryLedger.transact: real operations on two drafts,
+ * Atomicity delegates to core runTransaction: real operations on two drafts,
  * both installs before any event. No failure before commit mutates either owner.
  * Observers may read but MUST NOT mutate linked authorities during publication.
  * EventBus catches observer errors; they do not undo a committed transfer.
@@ -24,6 +24,7 @@
  * @module systems/banking
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
+import { runTransaction } from '../core/transactions.js';
 import { InventoryLedger } from './items.js';
 
 /** Reject ambiguous or misspelled fields in detached authored transfer data. */
@@ -114,10 +115,20 @@ export class BankingSystem {
     this.#busy = true;
     try {
       const plan = proposal(source, destination, request);
-      InventoryLedger.transact(source, destination, plan.commands);
-      // The noun.past-tense topic follows trade.bought and summon.called. Ordinary
-      // ledger events have already seen BOTH final states; do not republish them.
-      this.#events.publish('bank.transferred', plan.receipt);
+      // Consolidation, not a banking-specific commit seam: the ledgers supply
+      // their own opaque plans. A final stateless participant publishes the SAME
+      // receipt after every ledger notice, while the coordinator still guards
+      // linked authorities. No new event or saved banking authority is introduced.
+      const receiptNotice = {
+        planTransaction: () => plan.receipt,
+        installTransaction() { /* Receipt was frozen before planning; no state. */ },
+        publishTransaction: receipt => this.#events.publish('bank.transferred', receipt)
+      };
+      runTransaction([
+        { name: 'Ledger transaction source', authority: source, request: plan.commands.source },
+        { name: 'Ledger transaction destination', authority: destination, request: plan.commands.destination },
+        { name: 'Bank transfer receipt', authority: receiptNotice }
+      ]);
       return plan.receipt;
     } finally { this.#busy = false; }
   }
