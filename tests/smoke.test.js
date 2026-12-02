@@ -59,7 +59,7 @@ test('every public core and gameplay export remains importable', () => {
 });
 test('default save manifest is plain authored ordering data', () => {
   // Combat, crafting, calendar and consumption stay stateless; groups is the eighteenth saved authority.
-  assert.equal(DEFAULT_MANIFEST.entries.length, 19);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 20);
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'character');
   assert.equal(DEFAULT_MANIFEST.saveOrder[13], 'character');
   assert.deepEqual(JSON.parse(JSON.stringify(DEFAULT_MANIFEST)), DEFAULT_MANIFEST);
