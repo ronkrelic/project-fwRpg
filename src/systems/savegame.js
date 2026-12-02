@@ -55,9 +55,10 @@ import { DialogueRunner } from './dialogue.js';
 import { Vendor } from './trading.js';
 import { EncounterSystem } from './encounters.js';
 import { GatheringSystem } from './gathering.js';
+import { CharacterSystem } from './character.js';
 
 /**
- * Authored default ordering data, separate from execution. Fourteen saved entries.
+ * Authored default ordering data, separate from execution. Fifteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -77,7 +78,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'dialogue', type: 'DialogueRunner' },
     { key: 'encounters', type: 'EncounterSystem' },
     { key: 'factions', type: 'FactionSystem' },
-    { key: 'gathering', type: 'GatheringSystem' }
+    { key: 'gathering', type: 'GatheringSystem' },
+    { key: 'character', type: 'CharacterSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -93,20 +95,25 @@ export const DEFAULT_MANIFEST = freezeData({
     'gathering', // Eleventh: capture remaining cooldowns beside ledger consumers, between complete harvests.
     'dialogue', // Only flags; nothing here advances a conversation or pays effects.
     'factions', // Independent explicit-change standings; late, before final lifecycle capture.
+    'character', // Fourteenth: inert identity capture; preserve expiry-first and encounters-last.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
-    'items', // First independent authority; equipment and trading need its serials.
-    'stats', // Second independent authority; growth/recipes/maxima already included.
+    // Identity has no stat dependency on restore: recipes already belong to saved stats.
+    // Restore it FIRST so every fresh eligibility service belongs to this character.
+    // Keep all prior relative dependencies, especially encounters-last, unchanged.
+    'character',
+    'items', // First inventory authority; equipment and trading need its serials.
+    'stats', // Independent stat authority; growth/recipes/maxima already included.
     'equipment', // Reconcile only against restored ledger and stats, not live ones.
     'leveling', // Restore metadata after grown stats; never grant growth again.
     'talents', // Needs restored stats AND leveling; reconcile recipes before pools read maxima.
-    'learned', // Sixth: registry alone validates history; after talents only to bind the fresh graph.
+    'learned', // After talents: registry alone validates history; after talents only to bind the fresh graph.
     'pools', // Resolve maxima against restored stats including equipment recipes.
     'abilities', // Match saved effects to restored stats; costs bind restored pools.
     'quests', // Bind optional reward authorities only after items and leveling.
     'trading', // Bind depletion to restored ledger; independent of quest progress.
-    'gathering', // Eleventh: inert timestamps need no inventory at restore; bind fresh items for future harvests.
+    'gathering', // After trading: inert timestamps need no inventory at restore; bind fresh items for future harvests.
     // Gates are NOT replayed; earlier leveling/stats/talents are only future live services.
     // Keep existing relative order and encounters last; no new expiry/stat side effects.
     'dialogue', // Bind condition/effect services after quests and other authorities.
@@ -117,7 +124,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -168,6 +175,8 @@ export function createDefaultManifest(systems) {
         const options = typeof supplied === 'function' ? supplied(r) : supplied;
         if (!options || typeof options !== 'object') throw new TypeError('Restore services required: ' + key);
         const linked = {};
+        // Override stale identity links just like the existing stat/level bindings.
+        if (['talents', 'learned'].includes(key)) linked.character = r.character;
         if (['equipment', 'leveling', 'dialogue', 'talents', 'learned'].includes(key)) linked.stats = r.stats;
         if (['equipment', 'quests', 'trading', 'dialogue'].includes(key)) linked.ledger = r.items;
         if (['quests', 'dialogue', 'talents', 'learned'].includes(key)) linked.leveling = r.leveling;
