@@ -33,7 +33,7 @@ function roster(ids, minimum = 1) {
 /** Same host face, plus explicit bindings, diagnostics and membership approval. */
 export class ConsensusHost {
   #id; #session; #roster; #limit; #restore; #world; #runner;
-  #future = new Map(); #links = new Map(); #subscriptions = new Set(); #inbox = new Map();
+  #unavailable = new Set(); #future = new Map(); #links = new Map(); #subscriptions = new Set(); #inbox = new Map();
   #version = 0; #sequence = 0; #tick = 0; #phase = 'start'; #queue = [];
   #checkpoint = null; #batch = null; #candidate = null; #faults = {};
   #ties = 0; #busy = false; #reason = null; #desync = null;
@@ -79,7 +79,7 @@ export class ConsensusHost {
     if (id === this.#id || typeof id !== 'string' || !id || this.#links.has(id) ||
       typeof transport?.send !== 'function' || typeof transport?.onReceive !== 'function') throw new TypeError('Unique peer transport required');
     const off = transport.onReceive(message => this.#receive(id, message));
-    this.#links.set(id, transport);
+    this.#links.set(id, transport); this.#unavailable.delete(id);
     return () => { off(); this.#links.delete(id); };
   }
   /** Copy/freeze before any validator; queued submissions never apply effects. */
@@ -101,11 +101,14 @@ export class ConsensusHost {
     return () => { s.off(); this.#subscriptions.delete(s); };
   }
   /** SaveGame alone defines durable output: no protocol envelope is persisted. */
-  snapshot() { this.#idle(); return this.#world.savegame.save(); }
+  snapshot() {
+    this.#idle(); this.#busy = true;
+    try { return this.#world.savegame.save(); } finally { this.#busy = false; }
+  }
   /** Detached diagnostic; a waiting receipt is not an executed tick. */
   status() {
     return freezeData(copyData({ phase: this.#phase, agreedTick: this.#tick, version: this.#version,
-      peers: this.#roster, ended: this.#reason, desync: this.#desync }));
+      peers: this.#roster, disconnected: [...this.#unavailable].sort(), ended: this.#reason, desync: this.#desync }));
   }
   #idle() { if (this.#busy || this.#runner.busy) throw new Error('ConsensusHost requires an idle boundary'); }
   #capture() {
@@ -143,7 +146,11 @@ export class ConsensusHost {
   }
   #broadcast(kind, data) {
     const m = freezeData(copyData({ session: this.#session, version: this.#version, sequence: this.#sequence, kind, data }));
-    for (const id of this.#roster) if (id !== this.#id) this.#links.get(id)?.send(m);
+    for (const id of this.#roster) if (id !== this.#id && !this.#unavailable.has(id)) {
+      // A dead transport is a stall, not a world/protocol failure. Never resend
+      // an uncertain send; the game must approve a new membership/version.
+      try { this.#links.get(id)?.send(m); } catch { this.#unavailable.add(id); }
+    }
   }
   /** Two all-to-all lanes: values, then exact observed vectors. Merely counting
    * votes is NOT confirmation. Every live peer must attest the SAME full vector;
