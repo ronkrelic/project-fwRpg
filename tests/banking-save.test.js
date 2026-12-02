@@ -1,5 +1,5 @@
 /**
- * Full guild-bank save proof against all sixteen real default authorities.
+ * Full guild-bank save proof against all seventeen real default authorities.
  * The standalone world fixture mirrors the established savegame test wiring;
  * no existing test is imported/executed as a fixture and no old tests are edited.
  * The extra enemy demonstrates that adding owners is composition, not a format.
@@ -28,11 +28,12 @@ import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js
 import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
+import { AchievementSystem } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
 import { BankingSystem } from '../src/systems/banking.js';
 
-/** Build all sixteen stateful systems and a second actor with the SAME authored data. */
+/** Build all seventeen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -104,13 +105,16 @@ function world(populate = true) {
   registerCondition(registry, { key: 'glow', name: 'Glow', duration: { ms: 60 }, effects: { statModifiers: [{ stat: 'heritage', value: 2 }] } });
   registerCondition(registry, { key: 'oath', name: 'Oath', effects: { statModifiers: [{ stat: 'heritage', value: 3 }] } });
   const conditions = new ConditionSystem({ registry, stats, pools, self: 'hero', clock, events, tickMs: 10 });
-  const systems = { conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // The seventeenth default authority is empty in this pattern-specific fixture.
+  const achievements = new AchievementSystem({ registry, events });
+  const systems = { achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
+    achievements: { registry },
     conditions: { registry, clock },
     character: { races: registry, classes: registry },
     gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
@@ -144,7 +148,7 @@ function world(populate = true) {
 }
 
 
-test('banking guild and private vault persist independently beside the player and sixteen defaults', () => {
+test('banking guild and private vault persist independently beside the player and seventeen defaults', () => {
   const w = world(false); const bank = new BankingSystem({ events: w.events });
   const vault = (prefix, capacity) => new InventoryLedger({ registry: w.registry, events: w.events,
     ids: new SerialIdGenerator(prefix), capacity });
@@ -174,7 +178,7 @@ test('banking guild and private vault persist independently beside the player an
   for (const order of [manifest.saveOrder, manifest.restoreOrder]) {
     order.splice(order.indexOf('items') + 1, 0, 'privateVault', 'guildVault');
   }
-  assert.equal(DEFAULT_MANIFEST.entries.length, 16);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 17);
   assert.equal(DEFAULT_MANIFEST.entries.some(entry => /bank|vault/i.test(entry.key)), false);
   assert.ok(manifest.restoreOrder.indexOf('guildVault') < manifest.restoreOrder.indexOf('equipment'));
   const coordinator = new SaveGame({ events: w.events, manifest });
