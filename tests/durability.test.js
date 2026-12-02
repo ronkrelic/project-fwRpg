@@ -327,3 +327,98 @@ test('durability: worn and broken instances round-trip beside the complete save 
   assert.equal(restored.items.getInstance(broken.serial).data.durability, 3);
   assert.equal(w.items.getInstance(broken.serial).data.durability, 0);
 });
+
+
+// Paid repair closes the two-commit counterexample above without changing the
+// free repair policy or teaching crafting a serial-targeted mutation vocabulary.
+import { runTransaction } from '../src/core/transactions.js';
+
+/** Authored data, not a formula or another durability authority. */
+function repairTable() {
+  return { sword: { materials: [{ item: 'iron', quantity: 2 }], durability: 3 } };
+}
+
+/**
+ * Debit authored materials and replace the complete instance payload once.
+ * Hand-editors: retain unrelated fields explicitly via the spread; omit wear,
+ * clear broken, and never remove/recreate the serial or edit equipment state.
+ * @param {object} w Live ledger owner. @param {string} serial Existing item.
+ * @param {object} table Game-authored repair definitions.
+ * @returns {object} Committed same-serial item. @throws {Error} Named refusal.
+ */
+function paidRepair(w, serial, table = repairTable()) {
+  const item = w.items.getInstance(serial); const rule = table[item.key];
+  const { wear, ...retained } = item.data;
+  runTransaction([{ name: 'Repair ' + serial, authority: w.items, request: [
+    ...rule.materials.map(value => ({ type: 'remove', item: value.item, count: value.quantity })),
+    { type: 'updateInstanceData', serial, data: { ...retained, durability: rule.durability, broken: false } }
+  ] }]);
+  return w.items.getInstance(serial);
+}
+
+/** Break through the real ledger before observing a repair, not a shadow flag. */
+function brokenWorld(iron = 2) {
+  const w = world();
+  w.items.updateInstanceData(w.sword.serial, { ...w.sword.data, durability: 0, broken: true, wear: 3 });
+  if (iron) w.items.add('iron', iron);
+  return w;
+}
+
+/** Record all repair notifications; assertions must run outside isolated listeners. */
+function repairViews(w) {
+  const views = [];
+  for (const topic of ['item.removed', 'item.updated', 'item.added']) {
+    w.events.subscribe(topic, payload => views.push({ topic, payload, iron: w.items.count('iron'),
+      item: w.items.getInstance(w.sword.serial), equipped: w.equipment.get('hand') }));
+  }
+  return views;
+}
+
+test('durability atomic repair: one commit never exposes materials gone with sword still broken', () => {
+  const w = brokenWorld(); const views = repairViews(w); const serial = w.sword.serial;
+  const loadout = w.equipment.snapshot(); const stats = w.stats.snapshot();
+  let installs = 0; const install = w.items.installTransaction;
+  w.items.installTransaction = function(plan) { installs++; return install.call(this, plan); };
+  const item = paidRepair(w, serial);
+  assert.equal(installs, 1); assert.equal(item.serial, serial); assert.equal(item.key, 'sword');
+  assert.equal(item.data.durability, 3); assert.equal(item.data.broken, false);
+  assert.equal(Object.hasOwn(item.data, 'wear'), false);
+  assert.deepEqual(item.data.inscription, { text: 'Keep me' });
+  assert.deepEqual(views.map(value => value.topic), ['item.removed', 'item.updated']);
+  assert.deepEqual(views.map(({ iron, item, equipped }) => ({ iron, item, equipped })),
+    Array.from({ length: 2 }, () => ({ iron: 0, item, equipped: serial })));
+  assert.equal(views[0].payload.key, 'iron'); assert.equal(views[1].payload.serial, serial);
+  assert.ok(views.every(value => Object.isFrozen(value.payload)));
+  assert.deepEqual(w.equipment.snapshot(), loadout); assert.deepEqual(w.stats.snapshot(), stats);
+  assert.equal(usableSword(w).serial, serial); assert.equal(swing(w).data.durability, 2);
+});
+
+test('durability atomic repair: insufficient materials name repair and leave every authority untouched', () => {
+  const w = brokenWorld(1); const views = repairViews(w);
+  const before = { items: w.items.snapshot(), equipment: w.equipment.snapshot(), stats: w.stats.snapshot() };
+  assert.throws(() => paidRepair(w, w.sword.serial), /Repair item:1:.*iron/);
+  assert.deepEqual({ items: w.items.snapshot(), equipment: w.equipment.snapshot(), stats: w.stats.snapshot() }, before);
+  assert.deepEqual(views, []); assert.equal(w.items.getInstance(w.sword.serial).data.broken, true);
+});
+
+test('durability atomic repair: authored material table controls debit and invalid data cannot spend it', () => {
+  const w = brokenWorld(4); const views = repairViews(w); const table = repairTable();
+  // Invalid plain data is refused before any live edit, including material debit.
+  table.sword.durability = NaN; const before = w.items.snapshot();
+  assert.throws(() => paidRepair(w, w.sword.serial, table), /Repair item:1:/);
+  assert.deepEqual(w.items.snapshot(), before); assert.deepEqual(views, []);
+  table.sword.durability = 3; table.sword.materials[0].quantity = 3;
+  paidRepair(w, w.sword.serial, table);
+  assert.equal(w.items.count('iron'), 1); assert.equal(w.items.getInstance(w.sword.serial).data.durability, 3);
+  assert.deepEqual(table, { sword: { materials: [{ item: 'iron', quantity: 3 }], durability: 3 } });
+});
+
+test('durability atomic repair: repaired payload and original serial round-trip through ledger save', () => {
+  const w = brokenWorld(); const repaired = paidRepair(w, w.sword.serial);
+  const saved = JSON.parse(JSON.stringify(w.items.snapshot()));
+  const restored = InventoryLedger.restore(saved, { registry: w.registry, events: new EventBus() });
+  assert.deepEqual(restored.snapshot(), saved); assert.deepEqual(restored.getInstance(repaired.serial), repaired);
+  assert.equal(restored.count('sword'), 1); assert.equal(restored.count('iron'), 0);
+  assert.equal(restored.getInstance(repaired.serial).data.broken, false);
+  assert.deepEqual(restored.getInstance(repaired.serial).data.inscription, { text: 'Keep me' });
+});
