@@ -166,7 +166,7 @@ test('banking previews are deeply frozen, repeatable, event-free and consume no 
   assert.throws(() => preview.stacks[0].count++, TypeError);
   assert.throws(() => w.bank.preview(w.source, w.destination, { currencies: [{ name: 'absent', amount: 1 }] }));
   assert.deepEqual(snapshots(w), before); assert.equal(w.seen.length, count);
-  assert.equal(typeof w.bank.snapshot, 'undefined'); assert.equal(DEFAULT_MANIFEST.entries.length, 21);
+  assert.equal(typeof w.bank.snapshot, 'undefined'); assert.equal(DEFAULT_MANIFEST.entries.length, 22);
 });
 
 test('banking publishes frozen correct events and receipts only after both commits', () => {
