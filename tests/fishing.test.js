@@ -237,13 +237,17 @@ function castViews(w) {
   return views;
 }
 
-test('fishing atomic cast: one commit exposes only bait gone fish landed and cooldown spent', () => {
+test('fishing atomic cast: one commit exposes only bait gone fish landed and cooldown spent', t => {
   const w = world(); w.items.add('bait', 1); const views = castViews(w);
   const installs = [];
-  // Count real installations without replacing either authority with a fake.
+  // Authorities can be frozen by their consumers. Wrap the real prototype
+  // methods with node:test's scoped spies; automatic cleanup prevents leakage.
   for (const [name, authority] of [['items', w.items], ['gathering', w.gathering]]) {
-    const install = authority.installTransaction;
-    authority.installTransaction = function(plan) { installs.push(name); return install.call(this, plan); };
+    const prototype = Object.getPrototypeOf(authority); const install = prototype.installTransaction;
+    t.mock.method(prototype, 'installTransaction', function(plan) {
+      if (this === authority) installs.push(name);
+      return install.call(this, plan);
+    });
   }
   cast(w, castSpots()[0]);
   assert.deepEqual(installs, ['items', 'gathering']);
