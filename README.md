@@ -21,7 +21,7 @@ The game submits plain-data wishes, receives ordinary events and snapshots,
 and advances ticks through one face; it never talks to a network. The direction
 in this same repo is LocalHost for solo (in-process, zero network), ConsensusHost
 for 2-4 player deterministic P2P co-op, and ServerHost for 30-40 player authoritative
-online play. LocalHost and ServerHost are implemented; ConsensusHost is still to come.
+online play. LocalHost, ServerHost and ConsensusHost are implemented.
 No new gameplay system is introduced; the Node-only transport is separate below.
 
 Hosts are not systems and own no durable truth. The census remains **33 systems
@@ -71,7 +71,7 @@ with [codec and real localhost socket proofs](tests/websocket.test.js). The whol
 repo preserves its zero-dependency law: package.json has no dependencies. This is
 the first deliberately **Node-only, server-side** module; nothing browser-facing
 imports it. Browser clients use the platform's **native WebSocket**, never this
-Node connector. ServerHost and ConsensusHost are still to come.
+Node connector. The fourth and fifth builds below supply the two network hosts.
 
 The transport exports pure frame/fragmentation codecs, HTTP upgrade acceptance,
 attachWebSocketServer(httpServer, onConnection, options), a bounded connection
@@ -91,9 +91,9 @@ The fourth build adds [ServerHost](src/hosts/server-host.js), the authoritative
 **online** host: one Node.js process, one world, initially **30-40 concurrent
 players**. It composes the same contract and TickRunner with SessionManager,
 replication envelopes and the hand-written WebSocket JSON adapter. It is not an
-organ or another saved authority. **ConsensusHost remains future work**: the
-separate **2-4 player peer-to-peer deterministic lockstep co-op** leg, using the
-ConsensusHost over WebRTC, is NOT this online build.
+organ or another saved authority. The separate **2-4 player peer-to-peer
+deterministic lockstep co-op** leg is ConsensusHost in the fifth build below; it
+is NOT this authoritative online build.
 
 Construct ServerHost with {events, savegame, clock, entities, applyWish, hooks?,
 validateWish, snapshotRecords, view, topics?}. Its submit/subscribe/tick/snapshot
@@ -139,6 +139,59 @@ authorities**, and clock/random restoration remains authored game policy.
 refusals, sender filtering, reconnect, death during ticks, a 40-client online smoke,
 Node's native WebSocket, save round trips and seeded byte-identical snapshots.
 This smoke is not an Internet load/latency, TLS, persistence or deployment benchmark.
+
+
+The fifth build adds [ConsensusHost](src/hosts/consensus-host.js), the **2-4 player
+peer-to-peer deterministic lockstep co-op** leg. These are **true peers**: every
+machine processes the canonically sorted roster's frozen input batches, and every
+live peer confirms the same complete observation vector before a tick executes.
+After each tick the peers exchange collision-free canonical fingerprints derived
+from SaveGame serialization (including transient replay clock/RNG metadata).
+Agreement is silent. No peer is a permanent server or can authorize a tick alone.
+
+The referee rule is explicit: on desync, rewind to the last snapshot everyone
+agreed on; the strict majority's snapshot wins and the minority resyncs through
+public SaveGame.restore plus fresh composition. Repeated dissent reaches the
+**authored maxDisagreements threshold** and drops that peer, with surviving peers
+confirming the new membership. A 2-2 split has no majority. Persistent 1-1
+(two-player) disagreement ends the session loudly and honestly: **no winner**.
+Thresholds are constructor policy, not hardcoded gameplay values.
+
+Construct with {id, session, peers, maxDisagreements, restore, events, savegame,
+clock, random, applyWish, hooks?, validateWish?}. random is the existing
+SeededRandom public snapshot/restore service; starting seed contributions combine
+in roster order and every peer confirms the shared starting snapshot. restore(save,
+{time, random}) returns an entirely fresh composed graph, rebuilding all services
+and callbacks. Host subscriptions rebind to that graph. Hosts still own **no
+durable truth**: **33 systems / 25 saved authorities**, unchanged save manifest.
+Checkpoints, seed exchange, roster versions and lockstep state are unsaved.
+
+Bind an authenticated peer ID to the same injected send(message)/onReceive(callback)
+seam as ServerHost's JSON transport. Supply a full mesh; no transport or Node module
+is imported by ConsensusHost. tick(ms) is explicitly driven: missing inputs return
+{waiting:true,...}, not an executed tick. A numeric return counts provisionally
+executed wishes; status().agreedTick advances only after every peer confirms the
+fingerprint report vector. Do not present provisional system events as irreversible
+external effects. Equivocation stops loudly rather than silently authorizing inputs.
+No ambient timer elects a leader or removes a stalled player.
+
+For join/departure, membership(nextPeers) produces a ticket from the last agreed
+checkpoint. Trusted game code must approve that same ticket locally with
+reconfigure(ticket) on EVERY survivor; the joining host receives it as resume.
+Never auto-approve a membership from wire data. New membership is versioned and
+unanimously confirmed before more inputs execute. Unconfirmed work is abandoned
+on reconfiguration; resubmit desired wishes. An unclean departure is not awaited
+once the survivors explicitly agree to remove it. The game chooses stall policy.
+
+[Complete-world real-loopback proofs](tests/consensus-host.test.js) cover 2/3/4
+peers, opposite arrival orders, shared seed replay, tamper recovery, authored drops,
+1-1/2-2 honest termination, join, unclean departure and save-residue exclusion.
+There is deliberately **NO WebRTC in this build**: Node cannot run the browser's
+WebRTC capability. The **browser-side WebRTC adapter** and **signaling choice**
+(small relay over our own WebSocket transport versus copy-paste join codes) are
+explicit **future work with the browser era**, not part of this co-op core.
+This is not an Internet latency/load, hostile-majority, authentication or deployment
+proof; trusted binding and local membership approval remain application policy.
 
 
 ## Core transaction coordinator
