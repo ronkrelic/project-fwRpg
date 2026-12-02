@@ -20,6 +20,14 @@ function quantity(value, minimum = 1) {
   return value;
 }
 
+/** Parse a canonical issuer:number identity without coercing malformed aliases. */
+function instanceSerial(serial) {
+  assertKey(serial);
+  const parts = /^([^:]+):([1-9][0-9]*)$/.exec(serial);
+  if (!parts || !Number.isSafeInteger(Number(parts[2]))) throw new Error('Invalid instance serial: ' + serial);
+  return { prefix: parts[1], number: Number(parts[2]) };
+}
+
 /** Validate item data; registration and unknown-key errors belong to the registry. */
 function validateDefinition(definition) {
   // Validate only system-owned fields; arbitrary additional JSON fields belong to the game.
@@ -238,6 +246,103 @@ export class InventoryLedger {
     return instance;
   }
 
+
+  /**
+   * Owner-authorized amendment: import one existing unique identity, never mint it.
+   * A serial belongs to the instance; a ledger is its location, not its issuer.
+   * Foreign prefixes leave our generator unchanged. Our own prefix must refer to
+   * an already-issued serial below our high-water mark, preventing future reuse.
+   * Removal leaves the generator advanced and retires capacity exemptions;
+   * re-import requires free capacity and no collision, and restores NO exemptions.
+   * Games must keep issuer prefixes distinct; there is no global identity service.
+   * @param {object} instance Exact {key,serial,data} JSON record from its old ledger.
+   * @returns {object} Isolated deeply frozen instance with the SAME serial.
+   * @throws {Error} Invalid definition/serial/data, collision or capacity; no mutation.
+   */
+  importInstance(instance) {
+    const stored = copyData(instance);
+    if (!stored || Object.keys(stored).sort().join(',') !== 'data,key,serial') throw new TypeError('Instance record required');
+    const { key, serial, data } = stored;
+    if (this.#definition(key).stackable) throw new Error('Import requires unique item: ' + key);
+    const { prefix, number } = instanceSerial(serial);
+    const identity = this.#ids.snapshot();
+    if (prefix === identity.prefix && number >= identity.nextSerial) throw new Error('Unissued local serial: ' + serial);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Instance data must be an object');
+    if (this.#instances.has(serial)) throw new Error('Duplicate instance serial: ' + serial);
+    if (!this.canAdd(key)) throw new RangeError('Inventory capacity exceeded');
+    // Copy, identity, type and capacity checks ALL precede the single map write.
+    const result = freezeData(stored);
+    this.#instances.set(serial, result);
+    this.#emit('item.added', { key, count: 1, total: this.count(key), instance: result });
+    return result;
+  }
+
+  /**
+   * Owner-authorized two-ledger seam: declarative commands, not user callbacks.
+   * This extends exchangeStack's real-operation draft/install/publish discipline.
+   * No external code runs between validation and installation: both private maps
+   * are installed before the FIRST event. Any pre-commit error discards BOTH drafts
+   * and ALL queued events. Existing single-ledger methods retain synchronous events.
+   * Observers may read but MUST NOT mutate linked authorities during publication;
+   * EventBus isolates throwing observers, so notification failures cannot roll back.
+   * Hand-editors: never publish inside the install loop or expose draft references.
+   * Only these fixed commands are allowed; adding create would also require an
+   * explicit generator-commit policy. Imports do not advance either generator.
+   * @param {InventoryLedger} source First authority, distinct from destination.
+   * @param {InventoryLedger} destination Second authority.
+   * @param {object} commands {source:[],destination:[]}; commands are {type,item,count},
+   * {type,serial}, {type,instance}, or {type,name,delta} for add/remove,
+   * removeInstance, importInstance, and changeCurrency respectively.
+   * @param {object} options {validateOnly?:boolean}; true discards validated drafts.
+   * @returns {void} Publishes ordinary ledger events in command order after commit.
+   * @throws {Error} Invalid commands, reentry or either ledger's validation failure.
+   */
+  static transact(source, destination, commands, { validateOnly = false } = {}) {
+    if (!(source instanceof InventoryLedger) || !(destination instanceof InventoryLedger)) throw new TypeError('Two ledgers required');
+    if (source === destination) throw new Error('Self-transfer is not allowed');
+    if (typeof validateOnly !== 'boolean') throw new TypeError('validateOnly must be boolean');
+    if (source.#exchanging || destination.#exchanging) throw new Error('Ledger exchange already in progress');
+    const plan = copyData(commands);
+    if (!plan || Object.keys(plan).sort().join(',') !== 'destination,source'
+      || !Array.isArray(plan.source) || !Array.isArray(plan.destination)) throw new TypeError('Transaction command arrays required');
+    source.#exchanging = true; destination.#exchanging = true;
+    try {
+      const notices = [];
+      const ledgers = [source, destination];
+      const drafts = ledgers.map(ledger => InventoryLedger.restore(ledger.snapshot(), {
+        registry: ledger.#registry, events: { publish(topic, payload) { notices.push([ledger, topic, payload]); return []; } }
+      }));
+      notices.length = 0; // Staging restore is not a live replacement notification.
+      for (const [index, side] of ['source', 'destination'].entries()) {
+        const draft = drafts[index];
+        try {
+          for (const command of plan[side]) {
+            const shapes = { add: 'count,item,type', remove: 'count,item,type', removeInstance: 'serial,type',
+              importInstance: 'instance,type', changeCurrency: 'delta,name,type' };
+            if (!command || !Object.hasOwn(shapes, command.type)
+              || Object.keys(command).sort().join(',') !== shapes[command.type]) throw new TypeError('Invalid transaction command');
+            if (command.type === 'add') draft.add(command.item, command.count);
+            else if (command.type === 'remove') draft.remove(command.item, command.count);
+            else if (command.type === 'removeInstance') draft.removeInstance(command.serial);
+            else if (command.type === 'importInstance') draft.importInstance(command.instance);
+            else draft.changeCurrency(command.name, command.delta);
+          }
+          // Slot totals, not only individual counts, must remain exactly representable.
+          if (!Number.isSafeInteger(draft.usedCapacity)) throw new RangeError('Capacity arithmetic overflow');
+        } catch (cause) { throw new Error('Ledger transaction ' + side + ': ' + cause.message, { cause }); }
+      }
+      if (validateOnly) return;
+      // These assignments cannot call game code or fail. Never interleave events.
+      for (let i = 0; i < ledgers.length; i++) {
+        ledgers[i].#stacks = drafts[i].#stacks;
+        ledgers[i].#instances = drafts[i].#instances;
+        ledgers[i].#counters = drafts[i].#counters;
+        ledgers[i].#exemptions = drafts[i].#exemptions;
+      }
+      for (const [ledger, topic, payload] of notices) ledger.#emit(topic, payload);
+    } finally { source.#exchanging = false; destination.#exchanging = false; }
+  }
+
   /** @returns {number} Total units of a registered type, zero if absent.
    * @param {string} key Registered key. @returns {number} Units, not slots.
    * @throws {Error} Unknown or invalid definition. */
@@ -392,7 +497,15 @@ export class InventoryLedger {
    * @throws {Error} Invalid injected generator snapshot (generator must follow core contract). */
   snapshot() {
     // Detach even frozen instance data so save editors cannot affect the running ledger.
-    return copyData({ version: 2, exemptions: [...this.#exemptions].map(([source, serials]) => [source, [...serials]]), capacity: this.#capacity, ...this.list(), counters: this.counters, identity: this.#ids.snapshot() });
+    const state = { version: 2, exemptions: [...this.#exemptions].map(([source, serials]) => [source, [...serials]]), capacity: this.#capacity, ...this.list(), counters: this.counters, identity: this.#ids.snapshot() };
+    // Additive import provenance is derived, NOT another identity authority. Local
+    // records keep their exact old shape and old strict prefix checks. A foreign
+    // record is explicitly marked so a typo in a formerly local save still fails.
+    // Hand-editors: preserve foreign:true AND the serial; never rewrite its issuer.
+    // No new format number or migration label is introduced for this amendment.
+    state.instances = state.instances.map(instance => instanceSerial(instance.serial).prefix === state.identity.prefix
+      ? instance : { ...instance, foreign: true });
+    return copyData(state);
   }
 
   /**
@@ -423,11 +536,17 @@ export class InventoryLedger {
       const { key, serial, data } = instance;
       if (ledger.#definition(key).stackable) throw new Error('Invalid snapshot instance: ' + key);
       assertKey(serial);
-      // Require canonical prefix:positiveInteger and a high-water mark above every
-      // retained serial. This rejects aliases such as leading zeroes and collisions.
-      const number = Number(serial.slice(state.identity.prefix.length + 1));
-      if (serial !== state.identity.prefix + ':' + number || !Number.isSafeInteger(number) || number < 1
-        || number >= state.identity.nextSerial || ledger.#instances.has(serial)) throw new Error('Invalid snapshot serial: ' + serial);
+      // Owner-authorized imports keep the issuer identity, not this location's.
+      // Explicit provenance preserves legacy rejection of accidental foreign IDs.
+      if (instance.foreign === true) {
+        const parsed = instanceSerial(serial);
+        if (parsed.prefix === state.identity.prefix || ledger.#instances.has(serial)) throw new Error('Invalid foreign serial: ' + serial);
+      } else {
+        // Local high-water validation is unchanged, including legacy aliases.
+        const number = Number(serial.slice(state.identity.prefix.length + 1));
+        if (serial !== state.identity.prefix + ':' + number || !Number.isSafeInteger(number) || number < 1
+          || number >= state.identity.nextSerial || ledger.#instances.has(serial)) throw new Error('Invalid snapshot serial: ' + serial);
+      }
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw new TypeError('Invalid instance data');
       ledger.#instances.set(serial, freezeData({ key, serial, data }));
     }
