@@ -21,6 +21,7 @@ import { TalentSystem, registerTalent } from '../src/systems/talents.js';
 import { FactionSystem, registerFaction } from '../src/systems/factions.js';
 import { AbilitySystem, registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { PoolSystem, registerPool } from '../src/systems/pools.js';
+import { MountSystem } from '../src/systems/mounts.js';
 import { SettlementSystem } from '../src/systems/settlements.js';
 import { MindSystem, registerBehavior } from '../src/systems/minds.js';
 import { EntityRegistry } from '../src/systems/entities.js';
@@ -45,7 +46,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all twenty-three stateful systems and a second actor with the SAME authored data. */
+/** Build all twenty-four stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -135,14 +136,15 @@ function world(populate = true) {
   ] });
   const minds = new MindSystem({ registry, entities, events });
   const settlements = new SettlementSystem({ entities, events });
-  const systems = { settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const mounts = new MountSystem({ entities, events });
+  const systems = { mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
+    mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
     hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
@@ -159,6 +161,7 @@ function world(populate = true) {
   if (populate) {
     // Retired gaps prove the whole-world manifest preserves the mint continuation.
     entities.retire(entities.spawn('departed')); const rat = entities.spawn('rat'); entities.spawn('bat');
+    mounts.bond('hero', rat, { name: 'Ash', trust: ['authored', 0, null] });
     const town = settlements.found({ name: 'Haven', kind: 'village', cargo: [false, null] });
     settlements.join(town, rat); settlements.offer(town, { name: 'rest', parameters: { opaque: [1, null] } });
     minds.think(rat, { flags: { danger: true } });
@@ -201,7 +204,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(savedEvents, [{ keys: a.authored.saveOrder }]);
   const r = b.coordinator.restore(save, b.services);
   for (const key of Object.keys(r)) assert.notEqual(r[key], b[key], key);
-  // Prove the entire twenty-three-entry graph, not only the new trophy case.
+  // Prove the entire twenty-four-entry graph, not only the new trophy case.
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   assert.deepEqual(r.achievements.list('hero'), ['survivor']);
   assert.deepEqual(r.achievements.list('foe'), ['secret-victory']);
@@ -249,7 +252,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
 });
 
 test('default data excludes transient services and documents all eighteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -379,7 +382,7 @@ test('full eighteen-entry save rebases gathering alongside abilities and binds o
   // Pass stale services deliberately: default bindings must override them.
   b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
   const r = b.coordinator.restore(save, b.services);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.equal(r.abilities.cooldownRemaining('rally'), 45);
   b.clock.advance(44);
@@ -481,7 +484,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   b.events.subscribe('achievement.earned', p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
@@ -531,10 +534,10 @@ test('minds whole-world restore preserves cursor, binds fresh entities and clean
 });
 
 test('minds manifest keeps every earlier relative save and restore dependency', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('minds'));
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(key => !['minds', 'settlements'].includes(key)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(key => !['minds', 'settlements'].includes(key)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(key => !['minds', 'settlements', 'mounts'].includes(key)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(key => !['minds', 'settlements', 'mounts'].includes(key)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","encounters"]);
 });
 
 /** The default adapter must bridge future retirement, not the obsolete population. */
@@ -552,10 +555,29 @@ test('settlements whole-world restore binds fresh population silently and preser
   assert.equal(r.settlements.found({ name: 'Next', kind: 'town' }), 'settlement:2');
 });
 test('settlements manifest preserves all earlier relative dependencies and encounters last', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 23);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => x !== 'settlements'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => x !== 'settlements'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => !['settlements', 'mounts'].includes(x)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => !['settlements', 'mounts'].includes(x)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","encounters"]);
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('settlements'));
+});
+
+/** Bonds must resolve restored population, not stale receiver entities. */
+test('mounts whole-world restore preserves cargo silently and binds fresh population retirement', () => {
+  const a = world(); const saved = a.coordinator.save(); const b = world(false); const seen = [];
+  for (const topic of ['bonded', 'updated', 'released']) b.events.subscribe('mount.' + topic, row => seen.push(row));
+  b.services.mounts.entities = b.entities;
+  const r = b.coordinator.restore(saved, b.services);
+  assert.notEqual(r.mounts, b.mounts); assert.deepEqual(r.mounts.snapshot(), saved.mounts);
+  assert.deepEqual(r.mounts.lookup('entity:2'), { owner: 'hero', mount: 'entity:2', cargo: { name: 'Ash', trust: ['authored', 0, null] } });
+  assert.equal(b.mounts.count(), 0); assert.deepEqual(seen, []);
+  r.entities.retire('entity:2'); assert.deepEqual(r.mounts.snapshot(), { bonds: [] }); assert.deepEqual(seen, []);
+  assert.deepEqual(a.mounts.snapshot(), saved.mounts); assert.equal(a.entities.exists('entity:2'), true);
+});
+test('mounts manifest adds twenty-fourth authority preserving every prior dependency and encounters last', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 24);
+  assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('mounts'));
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => x !== 'mounts'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","settlements","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => x !== 'mounts'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","settlements","encounters"]);
 });
