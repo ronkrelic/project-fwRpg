@@ -36,7 +36,13 @@ function world() {
     'consumption.consumed', 'bank.transferred']) events.subscribe(topic, payload => seen.push({ topic, payload }));
   const hotbar = new HotbarSystem({ slotCount: 4, ledger, learned, events });
   const first = ledger.create('bottle'); const second = ledger.create('bottle'); ledger.add('herb', 2);
-  return { registry, events, seen, ledger, other, learned, hero, friend, hotbar, first, second };
+  return { registry, events, seen, ledger, other, learned, hero, friend, hotbar, first, second, observerErrors: [] };
+}
+/** EventBus isolates errors: retain assertion failures for the test to check outside publication. */
+function observe(w, topic, check) {
+  w.events.subscribe(topic, payload => {
+    try { check(payload); } catch (error) { w.observerErrors.push(error); }
+  });
 }
 /** Rejected verbs preserve both authorities, volatile selection and event count. */
 function unchanged(w, verb, pattern = /./) {
@@ -127,7 +133,7 @@ test('hotbar cycle skips empty slots, wraps, repeats a single slot and refuses a
 
 test('hotbar events are ordered, deeply frozen and synchronously observe committed state', () => {
   const w = world(); const h = w.hotbar;
-  w.events.subscribe('hotbar.bound', p => {
+  observe(w, 'hotbar.bound', p => {
     assert.deepEqual(h.list(p.character)[p.slot].binding, p.binding);
     assert.throws(() => h.bind('hero', 2, { kind: 'ability', key: 'ward' }), /in progress/);
     assert.throws(() => h.snapshot(), /in progress/);
@@ -139,6 +145,7 @@ test('hotbar events are ordered, deeply frozen and synchronously observe committ
   assert.deepEqual(selected, { character: 'hero', slot: 0, binding: bound.binding, previousSlot: null });
   assert.deepEqual(unbound, { character: 'hero', slot: 0, binding: bound.binding });
   for (const event of w.seen) frozen(event.payload);
+  assert.deepEqual(w.observerErrors, []);
 });
 
 test('hotbar throwing observers do not undo committed verbs or block later observers', () => {
@@ -158,7 +165,7 @@ for (const operation of ['consume', 'sell', 'bank']) test('hotbar real ' + opera
   h.bind('hero', 0, binding); h.bind('hero', 1, { kind: 'item', serial: w.second.serial });
   h.bind('hero', 3, { kind: 'ability', key: 'spark' }); h.select('hero', 0);
   const retained = h.list('hero').slice(1); const knowledge = w.hero.snapshot(); const count = w.seen.length;
-  w.events.subscribe('hotbar.cleared', p => {
+  observe(w, 'hotbar.cleared', p => {
     assert.equal(w.ledger.getInstance(p.binding.serial), undefined); assert.equal(h.list('hero')[p.slot].binding, null);
     assert.equal(h.ready('hero'), null); frozen(p);
     assert.throws(() => h.select('hero', 1), /in progress/);
@@ -188,6 +195,7 @@ for (const operation of ['consume', 'sell', 'bank']) test('hotbar real ' + opera
   assert.equal(notices[0].topic, 'item.removed'); assert.equal(notices[1].topic, 'hotbar.cleared');
   if (operation === 'bank') assert.equal(notices.at(-1).topic, 'bank.transferred');
   if (operation === 'consume') assert.equal(notices.at(-1).topic, 'consumption.consumed');
+  assert.deepEqual(w.observerErrors, []);
 });
 
 test('hotbar serial Vendor sale refuses unchanged; production stack-only policy stays intact', () => {
@@ -211,10 +219,11 @@ test('hotbar batch departures clear all characters and all missing pointers befo
   const w = world(); const h = w.hotbar;
   h.bind('hero', 0, { kind: 'item', serial: w.first.serial }); h.bind('friend', 1, { kind: 'item', serial: w.first.serial });
   h.bind('hero', 2, { kind: 'item', serial: w.second.serial });
-  w.events.subscribe('hotbar.cleared', () => { assert.deepEqual(h.occupied('hero'), []); assert.deepEqual(h.occupied('friend'), []); });
+  observe(w, 'hotbar.cleared', () => { assert.deepEqual(h.occupied('hero'), []); assert.deepEqual(h.occupied('friend'), []); });
   new BankingSystem({ events: w.events }).transfer(w.ledger, w.other, { instances: [w.first.serial, w.second.serial] });
   assert.deepEqual(w.seen.filter(e => e.topic === 'hotbar.cleared').map(e => [e.payload.character, e.payload.slot]),
     [['hero', 0], ['hero', 2], ['friend', 1]]);
+  assert.deepEqual(w.observerErrors, []);
 });
 
 test('hotbar reads are deeply frozen, detached and pure even before first mutation', () => {
