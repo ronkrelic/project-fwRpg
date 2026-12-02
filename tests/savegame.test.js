@@ -25,6 +25,7 @@ import { QuestLog, registerQuest } from '../src/systems/quests.js';
 import { DialogueRunner, registerDialogue } from '../src/systems/dialogue.js';
 import { Vendor, registerVendor } from '../src/systems/trading.js';
 import { EncounterSystem, registerEncounter } from '../src/systems/encounters.js';
+import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
 /** Make a key-based pair fixture; state lives in the adapter, never the coordinator. */
@@ -35,7 +36,7 @@ function manifest(entries) {
 function pair(key, value = { n: 1 }) {
   return { key, snapshot: () => value, restore: state => structuredClone(state) };
 }
-/** Build all thirteen stateful systems and a second actor with the SAME authored data. */
+/** Build all fourteen stateful systems and a second actor with the SAME authored data. */
 function world(populate = true) {
   const registry = new DefinitionRegistry(); const events = new EventBus();
   const clock = new ManualClock(1000); const random = new SeededRandom(1);
@@ -91,14 +92,17 @@ function world(populate = true) {
   // Reputation is an independent character authority, not a derived story flag.
   registerFaction(registry, { key: 'guild', name: 'Guild' });
   const factions = new FactionSystem({ registry, events });
-  const systems = { learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  // An untimed grant never runs during restore; only this node's cooldown is saved.
+  registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
+  const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
+  const systems = { gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
   for (const order of [authored.saveOrder, authored.restoreOrder]) order.splice(order.indexOf('stats') + 1, 0, 'enemy');
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
-    learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
+    gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
     pools: r => ({ registry, targets: targets(r), clock }),
     abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
@@ -107,6 +111,8 @@ function world(populate = true) {
       combatants: new Map([...targets(r)].map(([identity, block]) => [identity, { stats: block, pools: r.pools }])) })
   };
   if (populate) {
+    // Consume the same yield later to preserve the established fight/stock assertions.
+    gathering.harvest('spring'); items.remove('potion', 1);
     factions.changeRep('guild', 65, 'story service');
     items.add('potion', 2); items.setCurrency('gold', 100);
     equipment.equip('hand', items.create('sword', { engraving: 'Remember' }).serial);
@@ -145,6 +151,9 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(r.pools.snapshot(), a.pools.snapshot()); assert.equal(r.pools.read('hero', 'hp').current, 17.5);
   assert.deepEqual(r.leveling.snapshot(), { curve: 'growth', level: 2, xp: 12 });
   // Exact saved recipes must be retained, not stacked a second time.
+  assert.deepEqual(save.gathering, { cooldowns: [['spring', 45]] });
+  assert.deepEqual(r.gathering.snapshot(), a.gathering.snapshot());
+  assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
   assert.deepEqual(save.talents.owned, ['steadfast']);
   assert.deepEqual(save.learned, { known: [{ key: 'insight', reason: 'trainer' }, { key: 'rally', reason: 'talent:steadfast' }] });
   assert.deepEqual(r.learned.snapshot(), a.learned.snapshot());
@@ -177,8 +186,8 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   r.items.changeCurrency('gold', 1); assert.equal(changed, 1); assert.equal(b.items.currency('gold'), 0);
 });
 
-test('default data excludes transient services and documents all thirteen fresh patterns', () => {
-  assert.equal(DEFAULT_MANIFEST.entries.length, 13);
+test('default data excludes transient services and documents all fourteen fresh patterns', () => {
+  assert.equal(DEFAULT_MANIFEST.entries.length, 14);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
     assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
@@ -299,4 +308,28 @@ test('full save binds future talent grants to restored knowledge without replayi
   assert.equal(restored.learned.list().at(-1).reason, 'talent:focus-study');
   assert.equal(a.learned.knows('focus'), false); assert.deepEqual(b.learned.known(), []);
   assert.deepEqual(restored.learned.known(), ['insight', 'rally', 'focus']);
+});
+
+// A different epoch proves that no absolute clock or off-line interval is saved.
+test('full fourteen-entry save rebases gathering alongside abilities and binds only restored peers', () => {
+  const a = world(); const b = world(false); const save = a.coordinator.save();
+  b.clock.advance(90000);
+  // Pass stale services deliberately: default bindings must override them.
+  b.services.gathering = { registry: b.registry, clock: b.clock, items: a.items, stats: a.stats, leveling: a.leveling, talents: a.talents };
+  const r = b.coordinator.restore(save, b.services);
+  assert.equal(DEFAULT_MANIFEST.entries.length, 14);
+  assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
+  assert.equal(r.abilities.cooldownRemaining('rally'), 45);
+  b.clock.advance(44);
+  assert.equal(r.gathering.canHarvest('spring').remainingMs, 1);
+  assert.equal(r.abilities.cooldownRemaining('rally'), 1);
+  assert.throws(() => r.gathering.harvest('spring'), /1ms remaining/);
+  b.clock.advance(1);
+  assert.equal(r.abilities.cooldownRemaining('rally'), 0);
+  const before = r.items.count('potion'); const old = a.items.snapshot(); const empty = b.items.snapshot();
+  const receipt = r.gathering.harvest('spring');
+  assert.equal(receipt.cooldownExpiresAt, b.clock.now() + 50);
+  assert.equal(r.items.count('potion'), before + 1);
+  assert.deepEqual(a.items.snapshot(), old); assert.deepEqual(b.items.snapshot(), empty);
+  assert.equal(b.gathering.canHarvest('spring').remainingMs, 0);
 });
