@@ -6,7 +6,7 @@ Done/Todo labels matching the README. Patterns are composition, not extra system
 
 | Capability | Status | Authority / coverage |
 | --- | --- | --- |
-| Slayer tasks | Done | [SlayerSystem](src/systems/slayer.js): authored assignments, thin matching kills, completed-unclaimed status, claim/cancel, streak, transaction participation, twenty-one-entry save manifest; [tests](tests/slayer.test.js) and [whole graph](tests/savegame.test.js). |
+| Slayer tasks | Done | [SlayerSystem](src/systems/slayer.js): authored assignments, thin matching kills, completed-unclaimed status, claim/cancel, streak, transaction participation, twenty-two-entry save manifest; [tests](tests/slayer.test.js) and [whole graph](tests/savegame.test.js). |
 | items | Done | Item definitions, stack counts, unique serials, currencies and capacity in one inventory ledger. |
 | stats | Done | Authoritative base values and modifier recipes, with computed values derived on read. |
 | equipment | Done | Slot assignments linking ledger instances to stat effects; worn gear is capacity-free. |
@@ -40,7 +40,7 @@ Done/Todo labels matching the README. Patterns are composition, not extra system
 | Cooking-as-crafting-data pattern | Done | Ordinary recipes produce edible stacks consumed through authored packages. |
 | Core transaction coordinator | Done | Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state. |
 | Spawning (entity registry) | Done | [EntityRegistry](src/systems/entities.js): explicit spawn/retire, skeletal identity/kind records, current-population readers, ordinary events and durable serial continuation; twenty-first saved authority, restored first. No automatic placement/respawn policy or minds. [Tests](tests/entities.test.js) and [whole graph](tests/savegame.test.js). |
-| AI/NPC behavior | Todo | Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed. |
+| AI/NPC behavior | Done | [MindSystem](src/systems/minds.js): kind-keyed registered behavior graphs, deterministic plain-fact guards, static intent data only, explicit think, per-entity saved cursors and silent retirement cleanup. Twenty-second saved authority, after entities; no autonomous actions or memories. [Tests](tests/minds.test.js) and [whole graph](tests/savegame.test.js). |
 | Settlements | Todo | Authored settlement state and lifecycle without duplicating inventory, groups or faction standings. |
 | Mounts | Todo | Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game. |
 | Battle pets | Todo | Persistent companion ownership and progression, distinct from deliberately unsaved summons. |
