@@ -1,6 +1,6 @@
 /**
- * The game's only host face. LocalHost (solo), future ConsensusHost (P2P co-op)
- * and future ServerHost (online) share this boundary; the game submits data,
+ * The game's only host face. LocalHost (solo), ConsensusHost (P2P co-op)
+ * and ServerHost (online) share this boundary; the game submits data,
  * never a network call. Hosts are NOT systems or saved authorities.
  *
  * submit(wish) -> {accepted, operation}: copy a plain JSON record with a nonempty
@@ -11,8 +11,11 @@
  * injected clock, then call game-authored hooks in order. Returns applied count.
  * snapshot() -> plain save: delegate to SaveGame.save BETWEEN operations.
  *
- * Local calls are synchronous. Future transports must preserve these semantic
- * boundaries, not leak sockets into games. Transport scheduling is not built yet.
+ * Local calls are synchronous. ConsensusHost preserves the data face but returns
+ * {waiting:true,...} without execution when peer confirmation is missing (or an
+ * ended reason). Its numeric result is provisional execution; status().agreedTick
+ * denotes all-peer confirmation before the next batch. Wire scheduling stays
+ * outside games. See that module for explicit versioned membership approvals.
  * Restore belongs to SaveGame.restore: it returns fresh authorities. The game
  * swaps ALL references and constructs a fresh host/runner with those services;
  * old hosts/subscriptions do not silently rebind. Clock remains unsaved per the
