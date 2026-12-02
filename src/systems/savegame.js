@@ -58,9 +58,10 @@ import { GatheringSystem } from './gathering.js';
 import { CharacterSystem } from './character.js';
 import { ConditionSystem } from './conditions.js';
 import { AchievementSystem } from './achievements.js';
+import { GroupSystem } from './groups.js';
 
 /**
- * Authored default ordering data, separate from execution. Seventeen saved entries.
+ * Authored default ordering data, separate from execution. Eighteen saved entries.
  * Combat and crafting are stateless; this coordinator owns no character state.
  * Hand-editors: changing these arrays changes dependency semantics, not schema.
  */
@@ -83,7 +84,8 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'gathering', type: 'GatheringSystem' },
     { key: 'character', type: 'CharacterSystem' },
     { key: 'conditions', type: 'ConditionSystem' },
-    { key: 'achievements', type: 'AchievementSystem' }
+    { key: 'achievements', type: 'AchievementSystem' },
+    { key: 'groups', type: 'GroupSystem' }
   ],
   saveOrder: [
     'abilities', // First: snapshot ticks expiry and removes expired stat recipes.
@@ -105,6 +107,8 @@ export const DEFAULT_MANIFEST = freezeData({
     'conditions', // Fifteenth: remaining time plus pending settlement; no hidden ticks.
     // Trophy cases have no linked recipe effects; retain the established encounters-last rule.
     'achievements', // Seventeenth entry, after conditions in both orders; pure earned sets only.
+    // Explicit membership is independent; follow achievements, preserving encounters-last.
+    'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
     'encounters' // Last: capture lifecycle without reading pools or rerolling.
   ],
   restoreOrder: [
@@ -131,13 +135,15 @@ export const DEFAULT_MANIFEST = freezeData({
     'dialogue', // Bind condition/effect services after quests and other authorities.
     'factions', // No restored-state dependencies; late, preserving encounters as the final binding.
     'achievements', // Independent earned sets; preserve all earlier dependencies and encounters-last.
+    // Stage groups after achievements without changing any prior relative dependency.
+    'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
     'encounters' // LAST: identities must bind stats/pools from this SAME save.
   ]
 });
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem };
+  PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -164,7 +170,7 @@ function json(value) {
 
 /**
  * Bind the default DATA template to running instances, without saving services.
- * @param {object} systems Exactly the seventeen keys in DEFAULT_MANIFEST.entries.
+ * @param {object} systems Exactly the eighteen keys in DEFAULT_MANIFEST.entries.
  * @returns {object} Editable manifest with independent saveOrder/restoreOrder.
  * @throws {Error} Missing/unknown instances or snapshot methods.
  * Restore services are keyed constructor options OR functions (restored => options).
