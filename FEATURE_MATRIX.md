@@ -6,7 +6,7 @@ Done/Todo labels matching the README. Patterns are composition, not extra system
 
 | Capability | Status | Authority / coverage |
 | --- | --- | --- |
-| Slayer tasks | Done | [SlayerSystem](src/systems/slayer.js): authored assignments, thin matching kills, completed-unclaimed status, claim/cancel, streak, transaction participation, twenty-entry save manifest; [tests](tests/slayer.test.js) and [whole graph](tests/savegame.test.js). |
+| Slayer tasks | Done | [SlayerSystem](src/systems/slayer.js): authored assignments, thin matching kills, completed-unclaimed status, claim/cancel, streak, transaction participation, twenty-one-entry save manifest; [tests](tests/slayer.test.js) and [whole graph](tests/savegame.test.js). |
 | items | Done | Item definitions, stack counts, unique serials, currencies and capacity in one inventory ledger. |
 | stats | Done | Authoritative base values and modifier recipes, with computed values derived on read. |
 | equipment | Done | Slot assignments linking ledger instances to stat effects; worn gear is capacity-free. |
@@ -39,7 +39,7 @@ Done/Todo labels matching the README. Patterns are composition, not extra system
 | Durability pattern | Done | Game-authored instance wear, action gates and free or atomic material-cost repair without replacing serials. |
 | Cooking-as-crafting-data pattern | Done | Ordinary recipes produce edible stacks consumed through authored packages. |
 | Core transaction coordinator | Done | Synchronous plan/install/publish ordering, cumulative authority plans, dry runs and guarded publication without new saved state. |
-| Spawning | Todo | Authored creation and lifecycle rules for world entities, with explicit game-owned placement and respawn policy. |
+| Spawning (entity registry) | Done | [EntityRegistry](src/systems/entities.js): explicit spawn/retire, skeletal identity/kind records, current-population readers, ordinary events and durable serial continuation; twenty-first saved authority, restored first. No automatic placement/respawn policy or minds. [Tests](tests/entities.test.js) and [whole graph](tests/savegame.test.js). |
 | AI/NPC behavior | Todo | Headless decisions and explicit action selection over existing authorities, with injected time and randomness where needed. |
 | Settlements | Todo | Authored settlement state and lifecycle without duplicating inventory, groups or faction standings. |
 | Mounts | Todo | Explicit mount ownership and riding lifecycle, leaving movement and presentation to the game. |
