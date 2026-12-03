@@ -1,0 +1,197 @@
+/**
+ * Node-only HTTP composition and ephemeral credentials/bindings. The framework
+ * remains the sole world authority; the private ledger sees opaque whole saves.
+ * @module server/http
+ */
+import { createServer } from 'node:http';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { ServerHost } from '../src/hosts/server-host.js';
+import { initializeAdmin, operatorTerminal } from './admin.js';
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const digest = token => createHash('sha256').update(token).digest();
+const sync = value => {
+  if (value && typeof value.then === 'function') throw new TypeError('Synchronous world composition required');
+  return value;
+};
+/** Bound JSON input; no raw parser/service errors or credentials reach responses. */
+async function body(req) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw fail(415, 'JSON required');
+  let bytes = 0, parts = [];
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    if (bytes > 16384) throw fail(413, 'Body too large');
+    parts.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    if (!value || Array.isArray(value) || typeof value !== 'object') throw Error();
+    return value;
+  } catch { throw fail(400, 'Invalid JSON object'); }
+}
+/**
+ * Open a wire around openServer's services. Default bind: IPv4 loopback, port 0.
+ * world: {fresh():ServerHostOptions, savegame, services?, compose(restored),
+ * entityForCharacter(metadata,host):existingEntityId}. Only game composition
+ * creates/maps entities; it MUST persist that mapping inside existing authorities.
+ * Restore uses ServerHost.restore verbatim, once at startup, never per login.
+ * The returned close() owns host, listener AND supplied database lifecycle.
+ */
+export async function openHttpServer(server, { world, host = '127.0.0.1', port = 0,
+  terminal = operatorTerminal, now = Date.now, sessionLifetimeMs = 12 * 60 * 60 * 1000,
+  maxSessions = 4096 } = {}) {
+  if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
+  if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
+  const admins = await initializeAdmin(server.ledger, terminal);
+  const saved = server.ledger.readWorldSave();
+  const game = saved === null ? new ServerHost(sync(world.fresh())) : ServerHost.restore(saved, world);
+  const sessions = new Map(), characters = new Map(), entities = new Map();
+  let closing = false, closed, timer;
+  const saveWorld = () => server.ledger.writeWorldSave(game.snapshot());
+  /** Releasing credentials never removes entities or rolls the shared world back. */
+  function release(entry) {
+    const binding = entry.binding;
+    if (!binding) return;
+    entry.binding = null;
+    characters.delete(binding.characterId); entities.delete(binding.entity);
+    if (binding.socket) binding.socket.destroy();
+  }
+  function revoke(entry) { release(entry); sessions.delete(entry.key); }
+  function sweep() {
+    for (const entry of sessions.values()) if (now() >= entry.expiresAt) revoke(entry);
+  }
+  /** Hash-indexed lookup, then fixed-length timing-safe digest equality. */
+  function authenticate(req, kind) {
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
+    const hash = digest(match ? match[1] : 'invalid');
+    const entry = sessions.get(hash.toString('hex'));
+    if (!entry || !timingSafeEqual(hash, entry.hash)) throw fail(401, 'Authentication required');
+    if (now() >= entry.expiresAt) { revoke(entry); throw fail(401, 'Authentication required'); }
+    const account = entry.kind === 'admin' ? admins?.getById(entry.accountId) : server.accounts.getById(entry.accountId);
+    if (!account) { revoke(entry); throw fail(401, 'Authentication required'); }
+    if (entry.kind !== kind) throw fail(403, 'Wrong account population');
+    return { entry, account };
+  }
+  function mint(account, kind) {
+    sweep();
+    if (sessions.size >= maxSessions) throw fail(503, 'Session capacity reached');
+    const token = randomBytes(32).toString('base64url'), hash = digest(token), createdAt = now();
+    const entry = { hash, key: hash.toString('hex'), accountId: account.id, kind,
+      createdAt, expiresAt: createdAt + sessionLifetimeMs, binding: null };
+    sessions.set(entry.key, entry);
+    return { token, expiresAt: entry.expiresAt, account, kind };
+  }
+  /** Explicit unbind waits for the old socket to close before permitting rejoin. */
+  async function unbind(entry) {
+    const socket = entry.binding?.socket;
+    const done = socket && !socket.destroyed ? new Promise(resolve => socket.once('close', resolve)) : Promise.resolve();
+    release(entry); await done;
+  }
+  const listener = createServer(async (req, res) => {
+    const reply = (status, value) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(JSON.stringify(value));
+    };
+    try {
+      if (closing) throw fail(503, 'Server closing');
+      const path = new URL(req.url, 'http://loopback').pathname, method = req.method;
+      if (method === 'POST' && path === '/register') {
+        const data = await body(req);
+        try { return reply(201, { account: await server.accounts.register(data.username, data.password), kind: 'player' }); }
+        catch { throw fail(400, 'Registration failed'); }
+      }
+      if (method === 'POST' && (path === '/login' || path === '/admin/login')) {
+        const admin = path === '/admin/login';
+        if (admin && !admins) throw fail(503, 'Admin bootstrap requires interactive first launch');
+        const data = await body(req); let account;
+        try { account = await (admin ? admins : server.accounts).authenticate(data.username, data.password); }
+        catch { throw fail(401, 'Invalid username or password'); }
+        return reply(200, mint(account, admin ? 'admin' : 'player'));
+      }
+      const admin = path.startsWith('/admin/');
+      const { entry, account } = authenticate(req, admin ? 'admin' : 'player');
+      if (method === 'GET' && (path === '/session' || path === '/admin/session')) return reply(200, {
+        account, kind: entry.kind, createdAt: entry.createdAt, expiresAt: entry.expiresAt,
+        characterId: entry.binding?.characterId ?? null
+      });
+      if (method === 'POST' && (path === '/logout' || path === '/admin/logout')) {
+        if (entry.binding) saveWorld();
+        await unbind(entry); revoke(entry); return reply(200, { ok: true });
+      }
+      if (admin) throw fail(404, 'Not found');
+      if (path === '/characters') {
+        if (method === 'GET') return reply(200, { characters: server.characters.list(account.id) });
+        if (method === 'POST') {
+          const data = await body(req);
+          try { return reply(201, { character: server.characters.create(account.id, data.name) }); }
+          catch { throw fail(409, 'Character creation refused'); }
+        }
+      }
+      const match = /^\/characters\/([^/]+)$/.exec(path);
+      if (match && ['GET', 'DELETE'].includes(method)) {
+        const character = server.characters.getById(account.id, match[1]);
+        if (!character) throw fail(404, 'Character not found');
+        if (method === 'GET') return reply(200, { character });
+        if (characters.has(character.id)) throw fail(409, 'Character already bound');
+        server.characters.delete(account.id, character.id); return reply(200, { ok: true });
+      }
+      if (method === 'POST' && path === '/play/bind') {
+        const data = await body(req);
+        if (typeof data.characterId !== 'string') throw fail(400, 'Character id required');
+        const character = server.characters.getById(account.id, data.characterId);
+        if (!character) throw fail(404, 'Character not found');
+        if (entry.binding || characters.has(character.id)) throw fail(409, 'Character already bound');
+        const entity = sync(world.entityForCharacter(character, game));
+        if (typeof entity !== 'string' || !entity) throw Error('Invalid composed entity');
+        if (entities.has(entity)) throw fail(409, 'Character entity already bound');
+        // Stable per-entity host identity reuses SessionManager's disconnected
+        // reservation. A new credential must not invent a second host owner.
+        const binding = { characterId: character.id, entity, id: 'online:' + entity, socket: null };
+        entry.binding = binding; characters.set(character.id, entry); entities.set(entity, entry);
+        return reply(200, { characterId: character.id, entity, path: '/play' });
+      }
+      if (method === 'POST' && path === '/play/save') {
+        if (!entry.binding) throw fail(409, 'Bind a character first');
+        saveWorld(); return reply(200, { ok: true });
+      }
+      if (method === 'POST' && path === '/play/unbind') {
+        if (entry.binding) saveWorld();
+        await unbind(entry); return reply(200, { ok: true });
+      }
+      throw fail(404, 'Not found');
+    } catch (error) { reply(error.status || 500, { error: error.status ? error.message : 'Request failed' }); }
+  });
+  listener.requestTimeout = 15000; listener.headersTimeout = 10000;
+  game.attach(listener, { identify: req => {
+    if (closing || new URL(req.url, 'http://loopback').pathname !== '/play') return false;
+    const { entry } = authenticate(req, 'player'), b = entry.binding;
+    if (!b || (b.socket && !b.socket.destroyed) || game.session(b.id)?.connected) return false;
+    b.socket = req.socket;
+    return { id: b.id, character: b.entity };
+  }, transport: { closeTimeout: 100 } });
+  try {
+    await new Promise((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(port, host, () => { listener.off('error', reject); resolve(); });
+    });
+  } catch (error) { game.stop(); throw error; }
+  timer = setInterval(sweep, 1000); timer.unref();
+  return Object.freeze({ host: game, listener, address: listener.address(),
+    adminAvailable: !!admins,
+    adminUnavailableReason: admins ? null : 'Admin bootstrap requires interactive first launch',
+    saveWorld,
+    /** Idempotent orderly close; accepted wishes drain once before final save. */
+    close() {
+      if (closed) return closed;
+      closing = true; clearInterval(timer);
+      closed = (async () => {
+        const stopped = new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+        for (const entry of sessions.values()) release(entry);
+        await stopped;
+        try { game.tick(0); game.stop(); saveWorld(); }
+        finally { sessions.clear(); server.close(); }
+      })();
+      return closed;
+    }
+  });
+}
