@@ -44,7 +44,7 @@ export function createAccounts(ledger, { now = () => new Date().toISOString(), i
     /** Missing identities return null, never secret credential columns. */
     getById(accountId) { return publicAccount(ledger.get('account', accountId)); },
     getByUsername(username) { return publicAccount(ledger.findAccount(normalize(username))); },
-    /** Delete only this account; character lifecycle is deliberately not built yet. */
+    /** Delete this account atomically; SQL cascades its characters and whole saves. */
     delete(accountId) { return ledger.transaction(tx => tx.delete('account', accountId)); }
   });
 }
