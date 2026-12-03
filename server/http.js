@@ -43,9 +43,17 @@ async function body(req) {
  */
 export async function openHttpServer(server, { world, host = '127.0.0.1', port = 0,
   terminal = operatorTerminal, now = Date.now, sessionLifetimeMs = 12 * 60 * 60 * 1000,
-  maxSessions = 4096 } = {}) {
+  maxSessions = 4096, allowedOrigins = [] } = {}) {
   if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
   if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
+  // Exact serialized origins only: no wildcards, paths, opaque null or reflection.
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.some(value => {
+    try { const url = new URL(value); return !['http:', 'https:'].includes(url.protocol) || url.origin !== value; }
+    catch { return true; }
+  })) throw new TypeError('Invalid allowed origins');
+  const origins = new Set(allowedOrigins);
+  /** No Origin is a non-browser client; browser origins must be explicitly listed. */
+  const permittedOrigin = req => req.headers.origin === undefined || origins.has(req.headers.origin);
   let game;
   try {
   const admins = await initializeAdmin(server.ledger, terminal);
@@ -103,11 +111,22 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
   /** Explicit unbind waits for the old socket to close before permitting rejoin. */
   async function unbind(entry) { await release(entry); }
   const listener = createServer(async (req, res) => {
+    const cors = req.headers.origin && permittedOrigin(req) ? { 'Access-Control-Allow-Origin': req.headers.origin } : {};
     const reply = (status, value) => {
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin', ...cors });
       res.end(JSON.stringify(value));
     };
     try {
+      if (!permittedOrigin(req)) throw fail(403, 'Origin refused');
+      if (req.method === 'OPTIONS') {
+        const method = req.headers['access-control-request-method'];
+        const headers = (req.headers['access-control-request-headers'] || '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+        if (!req.headers.origin || !['GET', 'POST', 'DELETE'].includes(method) || headers.some(h => !['authorization', 'content-type'].includes(h))) throw fail(403, 'Origin refused');
+        // Bearer headers use credentials:omit; never enable cookie credentials.
+        res.writeHead(204, { Vary: 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers', ...cors,
+          'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
       if (closing) throw fail(503, 'Server closing');
       const path = new URL(req.url, 'http://loopback').pathname, method = req.method;
       if (method === 'POST' && path === '/register') {
@@ -133,6 +152,19 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         if (entry.binding) saveWorld();
         sessions.delete(entry.key);
         await unbind(entry); return reply(200, { ok: true });
+      }
+      if (method === 'GET' && path === '/admin/accounts') return reply(200, server.ledger.listAccounts());
+      if (method === 'POST' && ['/admin/accounts', '/admin/admins'].includes(path)) {
+        if (path === '/admin/admins' && !account.isFounder) throw fail(403, 'Founder required');
+        const data = await body(req);
+        authenticate(req, 'admin'); // A streaming body cannot extend a revoked session.
+        try {
+          const kind = path === '/admin/admins' ? 'admin' : 'player';
+          const created = kind === 'admin'
+            ? await admins.register(data.username, data.password, account.id, () => authenticate(req, 'admin'))
+            : await server.accounts.register(data.username, data.password);
+          return reply(201, { account: created, kind });
+        } catch { throw fail(400, 'Account creation failed'); }
       }
       if (admin) throw fail(404, 'Not found');
       if (path === '/characters') {
@@ -184,7 +216,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
   });
   listener.requestTimeout = 15000; listener.headersTimeout = 10000;
   game.attach(listener, { identify: req => {
-    if (closing || new URL(req.url, 'http://loopback').pathname !== '/play') return false;
+    if (!permittedOrigin(req) || closing || new URL(req.url, 'http://loopback').pathname !== '/play') return false;
     const { entry } = authenticate(req, 'player'), b = entry.binding;
     if (!b || (b.socket && !b.socket.destroyed) || game.session(b.id)?.connected) return false;
     b.socket = req.socket;
