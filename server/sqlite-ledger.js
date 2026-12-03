@@ -4,6 +4,7 @@
  * Only trusted server composition code holds this capability. Not a sandbox.
  * @module server/sqlite-ledger
  */
+import { isDeepStrictEqual } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, realpathSync, lstatSync, readFileSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import { assertLedger } from './ledger.js';
 
 const directory = fileURLToPath(new URL('./data', import.meta.url));
 const schema = readFileSync(new URL('./sql/accounts.sql', import.meta.url), 'utf8');
+const characterSchema = readFileSync(new URL('./sql/characters.sql', import.meta.url), 'utf8');
 const columns = ['id', 'username', 'created_at', 'credential_salt', 'credential_hash'];
 /** Open runtime state at startup, initialize hand-authored schema, return a ledger. */
 export function openPrivateLedger(filename = 'private.sqlite') {
@@ -28,7 +30,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   }
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
-  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); }
+  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); }
   catch (error) { db.close(); throw error; }
   let closed = false, active = false;
   const ready = () => { if (closed) throw new Error('Private ledger is closed'); };
@@ -43,7 +45,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   const ledger = {
     /** Insert only; identity collisions fail instead of replacing private truth. */
     create(kind, id, value) {
-      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
+      ready(); key(kind); key(id); if (['character', 'character_save'].includes(kind)) throw new Error('Use scoped character methods'); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       if (kind === 'account') {
         if (value?.id !== id) throw new TypeError('Account identity mismatch');
         try { db.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?, ?)').run(...account(value)); }
@@ -56,7 +58,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Read detached values; no prepared statement can escape the adapter. */
     get(kind, id) {
-      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
+      ready(); key(kind); key(id); if (['character', 'character_save'].includes(kind)) throw new Error('Use scoped character methods'); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       if (kind === 'account') return result(db.prepare('SELECT * FROM accounts WHERE id=?').get(id));
       const row = db.prepare('SELECT data FROM private_records WHERE kind=? AND id=?').get(kind, id);
       return row ? JSON.parse(row.data) : null;
@@ -73,8 +75,46 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Delete is idempotent and reports whether an identity existed. */
     delete(kind, id) {
-      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
+      ready(); key(kind); key(id); if (['character', 'character_save'].includes(kind)) throw new Error('Use scoped character methods'); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       return (kind === 'account' ? db.prepare('DELETE FROM accounts WHERE id=?').run(id) : db.prepare('DELETE FROM private_records WHERE kind=? AND id=?').run(kind, id)).changes > 0;
+    },
+    /** List only the supplied account's identities; no unscoped character API. */
+    listCharacters(accountId) {
+      ready(); key(accountId);
+      return db.prepare('SELECT * FROM characters WHERE account_id=? ORDER BY id').all(accountId).map(result);
+    },
+    /** Ownership is part of every SQL predicate, including missing/foreign reads. */
+    getCharacter(accountId, id) {
+      ready(); key(accountId); key(id);
+      return result(db.prepare('SELECT * FROM characters WHERE account_id=? AND id=?').get(accountId, id));
+    },
+    /** FK, UNIQUE and cap trigger serialize creation policy inside SQLite. */
+    createCharacter(accountId, row) {
+      ready(); key(accountId);
+      for (const field of ['id', 'display_name', 'canonical_name', 'created_at']) key(row[field]);
+      db.prepare('INSERT INTO characters(id, account_id, display_name, canonical_name, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(row.id, accountId, row.display_name, row.canonical_name, row.created_at);
+      return ledger.getCharacter(accountId, row.id);
+    },
+    /** FK cascade removes the entire save atomically, including account deletion. */
+    deleteCharacter(accountId, id) {
+      ready(); key(accountId); key(id);
+      return db.prepare('DELETE FROM characters WHERE account_id=? AND id=?').run(accountId, id).changes > 0;
+    },
+    /** Whole opaque SaveGame result only: reject lossy JSON, never repair it. */
+    writeCharacterSave(accountId, id, value) {
+      if (!ledger.getCharacter(accountId, id)) return false;
+      const text = JSON.stringify(value);
+      if (typeof text !== 'string' || !isDeepStrictEqual(value, JSON.parse(text))) throw new TypeError('Save must be lossless JSON data');
+      // One statement both checks ownership and replaces the one complete blob.
+      return db.prepare('INSERT INTO character_saves(character_id, data) SELECT id, ? FROM characters WHERE account_id=? AND id=? ON CONFLICT(character_id) DO UPDATE SET data=excluded.data')
+        .run(text, accountId, id).changes > 0;
+    },
+    /** No JSON paths or authority internals are ever queried or interpreted. */
+    readCharacterSave(accountId, id) {
+      ready(); key(accountId); key(id);
+      const row = db.prepare('SELECT s.data FROM character_saves s JOIN characters c ON c.id=s.character_id WHERE c.account_id=? AND c.id=?').get(accountId, id);
+      return row ? JSON.parse(row.data) : null;
     },
     /** Username index lookup is private; it is not a public credential response. */
     findAccount(username) { ready(); key(username); return result(db.prepare('SELECT * FROM accounts WHERE username=?').get(username)); },
