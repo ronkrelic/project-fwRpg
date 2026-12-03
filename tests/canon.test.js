@@ -188,5 +188,6 @@ test('canon fence: only the storage adapter imports vendor and the package has n
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.deepEqual(pkg.dependencies ?? {}, {});
   assert.deepEqual(pkg.devDependencies ?? {}, {});
-  assert.deepEqual(await readdir(new URL('../vendor/', import.meta.url)), ['sqlite']);
+  // Only these two owner-approved subtrees may bypass the dependency law.
+  assert.deepEqual((await readdir(new URL('../vendor/', import.meta.url))).sort(), ['sqlite', 'three']);
 });

@@ -1351,3 +1351,31 @@ echo raw server error text. Server text is rendered as text, not injected HTML.
   These UI doubles are not a claim that an owner's deployed server was exercised.
   Existing framework census and dependency fencing tests remain unchanged;
   CI stays on Node 24.x and raw runner output is the execution evidence.
+
+
+## three.js stocked for the rendering era (second fenced exception)
+
+three.js **0.187.0**, upstream **r187**, is vendored under
+[vendor/three/](vendor/three/NOTICE.md) as the **second fenced exception** after
+sql.js 1.13.0 in vendor/sqlite/. Earlier "sole exception" wording describes the
+SQLite build at that point in history; this section records the second ruling.
+Both package.json files still declare zero dependencies; nothing is installed.
+
+**No code uses it yet. It is stocked, not wired.** The standard ESM build and
+its required shared core, upstream license and exact provenance/hashes wait
+locally. Only integrity tests import it. No file under src/, server/ or docs/
+imports or references three.js; fences scan all three trees. There is no new
+renderer, HTML import map, docs/ page change, rendering code or runtime request.
+
+The rendering-era ruling is unchanged: **three.js is THE renderer**, vendored;
+**start screen first**, an **HTML/CSS menu**, **Web Audio synth**, a **vendored
+import map**, and **no bundler**. None of that wiring is implemented by this
+vendoring build. The rendering era has **not started**. The census remains
+**33 systems / 25 saved authorities**; no new authority or save-format version,
+and no framework LICENSE is introduced. The upstream LICENSE belongs only to
+the fenced third-party subtree.
+
+[Integrity and fence proofs](tests/three-vendor.test.js) verify exact upstream
+bytes, license and revision, import the real ESM entry in Node without creating
+a renderer, and reject representative static/dynamic/URL/page references. This
+is not a browser/WebGL rendering test. CI remains pinned to Node 24.x.
