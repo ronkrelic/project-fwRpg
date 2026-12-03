@@ -41,22 +41,34 @@ export const operatorTerminal = Object.freeze({
     return { username, password: await password(stdin, stdout) };
   }
 });
-/** Open identity-only admin face; noninteractive first launch leaves it closed. */
+/** Separate credentials; the immutable bootstrap marker is the only admin-minting power. */
 export async function initializeAdmin(ledger, terminal = operatorTerminal) {
-  let adapter;
-  // Reuse scrypt/validation, but route EVERY account access to the admin table.
-  adapter = { ...ledger,
-    create: (_kind, _id, row) => ledger.createFirstAdmin(row),
-    get: (_kind, id) => ledger.getAdmin(id),
-    findAccount: name => ledger.findAdmin(name),
-    transaction: fn => ledger.transaction(() => fn(adapter))
-  };
-  const accounts = createAccounts(adapter);
+  /** Reuse scrypt without ever routing credentials through the player table. */
+  function accounts(insert) {
+    const adapter = { ...ledger,
+      create: (_kind, _id, row) => insert(row),
+      get: (_kind, id) => ledger.getAdmin(id),
+      findAccount: name => ledger.findAdmin(name),
+      transaction: fn => ledger.transaction(() => fn(adapter))
+    };
+    return createAccounts(adapter);
+  }
+  const bootstrap = accounts(row => ledger.createFirstAdmin(row));
   if (!ledger.hasAdmin()) {
     if (!terminal.interactive) return null;
     const credentials = await terminal.credentials();
-    try { await accounts.register(credentials.username, credentials.password); }
+    try { await bootstrap.register(credentials.username, credentials.password); }
     finally { credentials.password = ''; }
   }
-  return Object.freeze({ authenticate: accounts.authenticate, getById: accounts.getById });
+  /** Only a public boolean, never the credential row, joins a session identity. */
+  const identity = account => account && Object.freeze({ ...account,
+    isFounder: ledger.getAdmin(account.id)?.singleton === 1 });
+  return Object.freeze({
+    authenticate: async (username, password) => identity(await bootstrap.authenticate(username, password)),
+    getById: id => identity(bootstrap.getById(id)),
+    async register(username, password, founderId, authorize) {
+      // Recheck authorization after scrypt, immediately before the atomic insert.
+      return accounts(row => { authorize(); return ledger.createAdmin(row, founderId); }).register(username, password);
+    }
+  });
 }
