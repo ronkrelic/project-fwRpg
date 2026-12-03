@@ -5,8 +5,9 @@
  */
 import { openPrivateLedger } from './sqlite-ledger.js';
 import { createAccounts } from './accounts.js';
+import { createCharacters } from './characters.js';
 /** Start headless services; the embedding process owns shutdown and file backups. */
 export function openServer(filename) {
   const ledger = openPrivateLedger(filename);
-  return Object.freeze({ ledger, accounts: createAccounts(ledger), close: () => ledger.close() });
+  return Object.freeze({ ledger, accounts: createAccounts(ledger), characters: createCharacters(ledger), close: () => ledger.close() });
 }
