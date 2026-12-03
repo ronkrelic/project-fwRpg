@@ -49,11 +49,11 @@ async function until(predicate) {
   }
 }
 /** Real Bearer upgrade, reusing the framework parser without changing its client. */
-function connect(url, token) {
+function connect(url, token, origin) {
   return new Promise((resolve, reject) => {
     const key = randomBytes(16).toString('base64');
     const req = request(url.replace('ws:', 'http:'), { headers: { Upgrade: 'websocket', Connection: 'Upgrade',
-      'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key, Authorization: 'Bearer ' + token } });
+      ...(origin ? { Origin: origin } : {}), 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key, Authorization: 'Bearer ' + token } });
     req.on('error', reject);
     req.on('response', res => { res.resume(); reject(new Error('Upgrade refused ' + res.statusCode)); });
     req.on('upgrade', (res, socket, head) => {
@@ -488,5 +488,20 @@ test('panel CORS: disallowed preflight methods and headers never open the wire',
   const origin = 'https://ronkrelic.github.io', { f } = await panelFixture(t, { allowedOrigins: [origin] });
   for (const options of [{ preflightMethod: 'PUT' }, { preflightMethod: 'POST', preflightHeaders: 'X-Secret' }, {}]) {
     assert.equal((await corsRequest(f, '/admin/accounts', { method: 'OPTIONS', origin, ...options })).status, 403);
+  }
+});
+
+test('panel CORS: WebSocket upgrade also refuses an unlisted browser origin', async t => {
+  const { f } = await panelFixture(t, { allowedOrigins: ['https://ronkrelic.github.io'] }), player = await f.player();
+  const id = (await f.api('/characters', 'POST', { name: 'Origin Hero' }, player.token)).data.character.id;
+  await f.api('/play/bind', 'POST', { characterId: id }, player.token);
+  const url = 'ws://127.0.0.1:' + f.wire.address.port + '/play';
+  await assert.rejects(connect(url, player.token, 'https://evil.example'), /Upgrade refused/);
+  const allowed = await connect(url, player.token, 'https://ronkrelic.github.io');
+  allowed.connection.close();
+});
+test('panel CORS: configuration rejects wildcard opaque and non-origin entries', async () => {
+  for (const allowedOrigins of ['*', ['*'], ['null'], ['https://example.org/'], ['https://example.org/path'], ['ftp://example.org'], ['https://user@example.org']]) {
+    await assert.rejects(openHttpServer({}, { world: composition(), allowedOrigins }), /Invalid allowed origins/);
   }
 });
