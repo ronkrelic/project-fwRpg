@@ -329,3 +329,164 @@ test('wire hygiene: untrusted error status and text never become a public respon
   const id = (await f.api('/characters', 'POST', { name: 'Private Hero' }, p.token)).data.character.id;
   assert.deepEqual(await f.api('/play/bind', 'POST', { characterId: id }, p.token), { status: 500, data: { error: 'Request failed' } });
 });
+
+/** An interactive founder fixture, never a public admin-registration shortcut. */
+async function panelFixture(t, config = {}) {
+  const password = secret();
+  const f = await fixture(t, { ...config, terminal: { interactive: true,
+    async credentials() { return { username: 'founder', password }; } } });
+  const login = await f.api('/admin/login', 'POST', { username: 'founder', password });
+  assert.equal(login.status, 200);
+  return { f, token: login.data.token, account: login.data.account };
+}
+for (const [method, path] of [['GET', '/admin/accounts'], ['POST', '/admin/accounts'], ['POST', '/admin/admins']]) {
+  test('panel authorization: ' + method + ' ' + path + ' requires admin, refuses player tokens', async t => {
+    const { f } = await panelFixture(t), player = await f.player();
+    const data = method === 'POST' ? { username: 'new_user', password: secret() } : undefined;
+    assert.equal((await f.api(path, method, data)).status, 401);
+    assert.equal((await f.api(path, method, data, 'unrecognized')).status, 401);
+    assert.equal((await f.api(path, method, data, player.token)).status, 403);
+  });
+}
+test('panel accounts: supplied passwords, exact list projections and character counts', async t => {
+  const { f, token } = await panelFixture(t), player = await f.player('existing');
+  await f.api('/characters', 'POST', { name: 'Existing Hero' }, player.token);
+  const password = secret();
+  const created = await f.api('/admin/accounts', 'POST', { username: 'Supplied', password }, token);
+  assert.equal(created.status, 201); assert.equal(created.data.kind, 'player');
+  assert.deepEqual(Object.keys(created.data.account).sort(), ['createdAt', 'id', 'username']);
+  assert.equal((await f.api('/login', 'POST', { username: 'supplied', password })).status, 200);
+  assert.equal((await f.api('/admin/login', 'POST', { username: 'supplied', password })).status, 401);
+  const list = await f.api('/admin/accounts', 'GET', undefined, token);
+  assert.equal(list.status, 200);
+  assert.deepEqual(Object.keys(list.data).sort(), ['admins', 'players']);
+  assert.deepEqual(list.data.players.map(row => [row.username, row.characterCount]), [['existing', 1], ['supplied', 0]]);
+  for (const row of list.data.players) {
+    assert.deepEqual(Object.keys(row).sort(), ['characterCount', 'createdAt', 'username']);
+    assert.ok(Number.isFinite(Date.parse(row.createdAt)));
+  }
+  assert.deepEqual(Object.keys(list.data.admins[0]).sort(), ['createdAt', 'username']);
+  assert.equal(list.data.admins[0].username, 'founder');
+  assert.equal(JSON.stringify(list).includes('credential'), false);
+  assert.equal(JSON.stringify(list).includes(password), false);
+  assert.equal(JSON.stringify(list).includes('Existing Hero'), false);
+});
+test('panel founder: only founder creates admins; later admins list and create players', async t => {
+  const { f, token, account } = await panelFixture(t);
+  assert.equal(account.isFounder, true);
+  const password = secret();
+  const created = await f.api('/admin/admins', 'POST', { username: 'johnny', password, isFounder: true, singleton: 1 }, token);
+  assert.equal(created.status, 201); assert.equal(created.data.kind, 'admin');
+  const johnny = (await f.api('/admin/login', 'POST', { username: 'johnny', password })).data;
+  assert.equal(johnny.account.isFounder, false);
+  assert.equal((await f.api('/admin/session', 'GET', undefined, johnny.token)).data.account.isFounder, false);
+  assert.deepEqual(await f.api('/admin/admins', 'POST', { username: 'third', password: secret() }, johnny.token),
+    { status: 403, data: { error: 'Founder required' } });
+  assert.equal((await f.api('/admin/accounts', 'GET', undefined, johnny.token)).status, 200);
+  assert.equal((await f.api('/admin/accounts', 'POST', { username: 'new_player', password: secret() }, johnny.token)).status, 201);
+  assert.equal((await f.api('/login', 'POST', { username: 'johnny', password })).status, 401);
+  for (const path of ['/session', '/characters', '/play/save']) {
+    assert.equal((await f.api(path, path === '/play/save' ? 'POST' : 'GET', undefined, johnny.token)).status, 403);
+  }
+  assert.deepEqual(f.s.characters.list(created.data.account.id), []);
+  assert.throws(() => f.s.characters.create(created.data.account.id, 'Admin Hero'), /Account not found/);
+  await f.restart();
+  const again = (await f.api('/admin/login', 'POST', { username: 'johnny', password })).data;
+  assert.equal(again.account.isFounder, false);
+  assert.equal((await f.api('/admin/admins', 'POST', { username: 'third', password: secret() }, again.token)).status, 403);
+});
+test('panel founder: flags cannot be granted by player registration or admin endpoints', async t => {
+  const { f, token } = await panelFixture(t), password = secret();
+  assert.equal((await f.api('/register', 'POST', { username: 'pretender', password, isFounder: true, singleton: 1 })).status, 201);
+  const player = (await f.api('/login', 'POST', { username: 'pretender', password })).data;
+  assert.equal(player.kind, 'player'); assert.equal(player.account.isFounder, undefined);
+  assert.equal((await f.api('/admin/admins', 'POST', { username: 'attempt', password }, player.token)).status, 403);
+  assert.equal((await f.api('/admin/accounts', 'POST', { username: 'panel_player', password, isFounder: true, kind: 'admin' }, token)).status, 201);
+  assert.equal((await f.api('/admin/login', 'POST', { username: 'panel_player', password })).status, 401);
+  assert.equal((await f.api('/admin/register', 'POST', { username: 'attempt', password }, token)).status, 404);
+  assert.equal((await f.api('/admin/admins', 'PATCH', { singleton: 1 }, token)).status, 404);
+});
+test('panel errors: duplicate and invalid creation share generic responses without secrets', async t => {
+  const { f, token } = await panelFixture(t);
+  for (const path of ['/admin/accounts', '/admin/admins']) {
+    const password = secret();
+    assert.equal((await f.api(path, 'POST', { username: 'duplicate', password }, token)).status, 201);
+    const duplicate = await f.api(path, 'POST', { username: 'DUPLICATE', password }, token);
+    const invalid = await f.api(path, 'POST', { username: '!', password: 'short' }, token);
+    assert.deepEqual(duplicate, { status: 400, data: { error: 'Account creation failed' } });
+    assert.deepEqual(invalid, duplicate);
+    assert.equal(JSON.stringify(duplicate).includes(password), false);
+    assert.equal((await f.api(path, 'POST', { username: 'missing_password' }, token)).status, 400);
+  }
+});
+test('panel input: both creation paths retain 16 KiB JSON limit and parser hygiene', async t => {
+  const { f, token } = await panelFixture(t);
+  for (const path of ['/admin/accounts', '/admin/admins']) {
+    for (const [body, content, status] of [['{', 'application/json', 400], ['[]', 'application/json', 400], ['{}', 'text/plain', 415], [JSON.stringify({ x: 'x'.repeat(17000) }), 'application/json', 413]]) {
+      const response = await fetch('http://127.0.0.1:' + f.wire.address.port + path, { method: 'POST', headers: {
+        'Content-Type': content, Authorization: 'Bearer ' + token }, body });
+      assert.equal(response.status, status);
+      assert.equal((await response.text()).includes('credential'), false);
+    }
+  }
+});
+test('panel revocation: streaming creation cannot extend logout or expiry', async t => {
+  for (const reason of ['logout', 'expiry']) {
+    const { f, token } = await panelFixture(t);
+    const player = await streaming(f, '/admin/accounts', token), admin = await streaming(f, '/admin/admins', token);
+    if (reason === 'logout') await f.api('/admin/logout', 'POST', undefined, token); else f.advance(1001);
+    for (const pending of [player, admin]) assert.equal((await pending.finish({ username: 'too_late', password: secret() })).status, 401);
+    assert.equal(f.s.accounts.getByUsername('too_late'), null);
+    assert.equal(f.s.ledger.findAdmin('too_late'), null);
+  }
+});
+/** Real CORS requests, not merely header-object unit tests. */
+async function corsRequest(f, path, { method = 'GET', origin, token, data, preflightMethod, preflightHeaders } = {}) {
+  return fetch('http://127.0.0.1:' + f.wire.address.port + path, { method, headers: {
+    ...(origin === undefined ? {} : { Origin: origin }), ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    ...(data ? { 'Content-Type': 'application/json' } : {}),
+    ...(preflightMethod ? { 'Access-Control-Request-Method': preflightMethod } : {}),
+    ...(preflightHeaders ? { 'Access-Control-Request-Headers': preflightHeaders } : {})
+  }, body: data ? JSON.stringify(data) : undefined });
+}
+test('panel CORS: allowlisted preflight and authenticated request work without cookie credentials', async t => {
+  const origin = 'https://ronkrelic.github.io', { f, token } = await panelFixture(t, { allowedOrigins: [origin] });
+  const preflight = await corsRequest(f, '/admin/accounts', { method: 'OPTIONS', origin, preflightMethod: 'POST', preflightHeaders: 'authorization, Content-Type' });
+  assert.equal(preflight.status, 204); assert.equal(await preflight.text(), '');
+  assert.equal(preflight.headers.get('access-control-allow-origin'), origin);
+  assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+  assert.match(preflight.headers.get('access-control-allow-headers'), /Authorization/);
+  const list = await corsRequest(f, '/admin/accounts', { origin, token });
+  assert.equal(list.status, 200); assert.equal(list.headers.get('access-control-allow-origin'), origin);
+  assert.match(list.headers.get('vary'), /Origin/);
+  const created = await corsRequest(f, '/admin/accounts', { method: 'POST', origin, token, data: { username: 'cors_player', password: secret() } });
+  assert.equal(created.status, 201);
+  const noAuth = await corsRequest(f, '/admin/accounts', { origin });
+  assert.equal(noAuth.status, 401); assert.equal(noAuth.headers.get('access-control-allow-origin'), origin);
+});
+test('panel CORS: unlisted origin refused before reads, credentials, mutations or preflight', async t => {
+  const { f, token } = await panelFixture(t, { allowedOrigins: ['https://ronkrelic.github.io'] });
+  for (const origin of ['https://evil.example', 'https://ronkrelic.github.io.evil.example', 'null']) {
+    for (const method of ['GET', 'POST', 'OPTIONS']) {
+      const response = await corsRequest(f, '/admin/accounts', { origin, method, token,
+        ...(method === 'POST' ? { data: { username: 'forbidden', password: secret() } } : {}), preflightMethod: 'POST' });
+      assert.equal(response.status, 403); assert.equal(response.headers.get('access-control-allow-origin'), null);
+    }
+  }
+  assert.equal(f.s.accounts.getByUsername('forbidden'), null);
+});
+test('panel CORS: default closed while no-Origin loopback and open registration still work', async t => {
+  const { f, token } = await panelFixture(t);
+  for (const method of ['GET', 'OPTIONS']) {
+    const response = await corsRequest(f, '/admin/accounts', { origin: 'https://ronkrelic.github.io', token, method, preflightMethod: 'GET' });
+    assert.equal(response.status, 403); assert.equal(response.headers.get('access-control-allow-origin'), null);
+  }
+  assert.equal((await corsRequest(f, '/admin/accounts', { token })).status, 200);
+  await f.player('public_registration_still_open');
+});
+test('panel CORS: disallowed preflight methods and headers never open the wire', async t => {
+  const origin = 'https://ronkrelic.github.io', { f } = await panelFixture(t, { allowedOrigins: [origin] });
+  for (const options of [{ preflightMethod: 'PUT' }, { preflightMethod: 'POST', preflightHeaders: 'X-Secret' }, {}]) {
+    assert.equal((await corsRequest(f, '/admin/accounts', { method: 'OPTIONS', origin, ...options })).status, 403);
+  }
+});
