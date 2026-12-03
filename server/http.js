@@ -8,7 +8,11 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { ServerHost } from '../src/hosts/server-host.js';
 import { initializeAdmin, operatorTerminal } from './admin.js';
 
-const fail = (status, message) => Object.assign(new Error(message), { status });
+/** Only this private error type may choose public status/text. */
+class HttpFailure extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const fail = (status, message) => new HttpFailure(status, message);
 const digest = token => createHash('sha256').update(token).digest();
 const sync = value => {
   if (value && typeof value.then === 'function') throw new TypeError('Synchronous world composition required');
@@ -173,7 +177,10 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         await unbind(entry); return reply(200, { ok: true });
       }
       throw fail(404, 'Not found');
-    } catch (error) { reply(error.status || 500, { error: error.status ? error.message : 'Request failed' }); }
+    } catch (error) {
+      const known = error instanceof HttpFailure;
+      reply(known ? error.status : 500, { error: known ? error.message : 'Request failed' });
+    }
   });
   listener.requestTimeout = 15000; listener.headersTimeout = 10000;
   game.attach(listener, { identify: req => {
