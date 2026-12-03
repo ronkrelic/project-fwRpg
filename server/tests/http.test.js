@@ -167,8 +167,7 @@ test('wire world: real host session shared snapshot mutation save unbind rebind 
   assert.equal(JSON.stringify(wa.messages[0]).includes(ea), true);
   assert.equal(JSON.stringify(wa.messages[0]).includes(eb), true);
   wa.send({ operation: 'birth', character: ea });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  f.wire.host.tick(0);
+  await until(() => f.wire.host.tick(0) === 1);
   const expected = f.wire.host.snapshot();
   assert.equal(expected.entities.records.length, 3);
   assert.equal((await f.api('/play/save', 'POST', undefined, a.token)).status, 200);
@@ -228,8 +227,9 @@ test('wire admin: interactive first bootstrap separate credentials sessions no c
   for (const path of ['/session', '/characters', '/play/save']) assert.equal((await f.api(path, path === '/play/save' ? 'POST' : 'GET', undefined, token)).status, 403);
   assert.equal((await f.api('/admin/session', 'GET', undefined, player.token)).status, 403);
   assert.equal((await f.api('/admin/register', 'POST', { username: 'another', password: secret() }, token)).status, 404);
-  const row = f.s.ledger.findAdmin('operator');
-  assert.throws(() => f.s.ledger.createFirstAdmin({ ...row, id: randomUUID(), username: 'second' }));
+  const { singleton, ...row } = f.s.ledger.findAdmin('operator');
+  assert.equal(singleton, 1);
+  assert.throws(() => f.s.ledger.createFirstAdmin({ ...row, id: randomUUID(), username: 'second' }), /UNIQUE/);
   assert.deepEqual(f.s.characters.list(row.id), []);
   assert.throws(() => f.s.characters.create(row.id, 'Admin Hero'), /Account not found/);
   assert.equal((await f.api('/admin/logout', 'POST', undefined, token)).status, 200);
@@ -254,4 +254,78 @@ test('wire input: JSON bounds and error hygiene over real loopback', async t => 
     assert.equal(response.status, status);
     assert.equal((await response.text()).includes('credential_hash'), false);
   }
+});
+
+/** Hold a real request after its headers/partial body reached the listener. */
+async function streaming(f, path, token) {
+  let req;
+  const received = new Promise(resolve => f.wire.listener.once('request', resolve));
+  const result = new Promise((resolve, reject) => {
+    req = request('http://127.0.0.1:' + f.wire.address.port + path, { method: 'POST', headers: {
+      'Content-Type': 'application/json', Authorization: 'Bearer ' + token
+    } }, res => {
+      const parts = []; res.on('data', part => parts.push(part));
+      res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(Buffer.concat(parts)) }));
+    });
+    req.on('error', reject); req.write('{');
+  });
+  await received;
+  return { finish(data) { req.end(JSON.stringify(data).slice(1)); return result; } };
+}
+
+test('wire revocation: streaming bodies cannot extend revoked or expired credentials', async t => {
+  const f = await fixture(t), p = await f.player();
+  const id = (await f.api('/characters', 'POST', { name: 'Existing Hero' }, p.token)).data.character.id;
+  for (const reason of ['logout', 'expiry']) {
+    const login = (await f.api('/login', 'POST', { username: p.username, password: p.password })).data;
+    const create = await streaming(f, '/characters', login.token);
+    const bind = await streaming(f, '/play/bind', login.token);
+    if (reason === 'logout') assert.equal((await f.api('/logout', 'POST', undefined, login.token)).status, 200);
+    else f.advance(1000);
+    assert.equal((await create.finish({ name: 'Stale Hero' })).status, 401);
+    assert.equal((await bind.finish({ characterId: id })).status, 401);
+    assert.equal(f.s.characters.list(p.account.id).length, 1);
+  }
+});
+
+test('wire expiry: open socket closes and a fresh credential can bind the same entity', async t => {
+  const f = await fixture(t), p = await f.player();
+  const id = (await f.api('/characters', 'POST', { name: 'Returning Hero' }, p.token)).data.character.id;
+  const first = await f.api('/play/bind', 'POST', { characterId: id }, p.token);
+  const old = await f.ws(p.token); await until(() => old.messages.length);
+  f.advance(1000);
+  assert.equal((await f.api('/session', 'GET', undefined, p.token)).status, 401);
+  await until(() => !f.wire.host.session('online:' + first.data.entity).connected);
+  const login = (await f.api('/login', 'POST', { username: p.username, password: p.password })).data;
+  const next = await f.api('/play/bind', 'POST', { characterId: id }, login.token);
+  assert.equal(next.status, 200); assert.equal(next.data.entity, first.data.entity);
+  const socket = await f.ws(login.token); await until(() => socket.messages.length);
+});
+
+test('wire capacity: bounded credentials reclaim capacity on logout', async t => {
+  const f = await fixture(t, { maxSessions: 1 }), p = await f.player();
+  const credentials = { username: p.username, password: p.password };
+  assert.equal((await f.api('/login', 'POST', credentials)).status, 503);
+  await f.api('/logout', 'POST', undefined, p.token);
+  assert.equal((await f.api('/login', 'POST', credentials)).status, 200);
+});
+
+test('wire startup: failed listener startup stops composition and closes its database', async t => {
+  const f = await fixture(t), filename = 'wire-failure-' + randomUUID() + '.sqlite';
+  const server = openServer(filename);
+  t.after(() => {
+    server.close();
+    for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(fileURLToPath(new URL('../data/' + filename, import.meta.url)) + suffix, { force: true });
+  });
+  await assert.rejects(openHttpServer(server, { world: composition(), port: f.wire.address.port,
+    terminal: { interactive: false } }), { code: 'EADDRINUSE' });
+  assert.throws(() => server.ledger.hasAdmin(), /closed/);
+});
+
+test('wire hygiene: untrusted error status and text never become a public response', async t => {
+  const world = composition(), privateDetail = secret();
+  world.entityForCharacter = () => { throw Object.assign(new Error(privateDetail), { status: 400 }); };
+  const f = await fixture(t, { world }), p = await f.player();
+  const id = (await f.api('/characters', 'POST', { name: 'Private Hero' }, p.token)).data.character.id;
+  assert.deepEqual(await f.api('/play/bind', 'POST', { characterId: id }, p.token), { status: 500, data: { error: 'Request failed' } });
 });
