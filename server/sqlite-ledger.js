@@ -43,7 +43,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   const ledger = {
     /** Insert only; identity collisions fail instead of replacing private truth. */
     create(kind, id, value) {
-      ready(); key(kind); key(id);
+      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       if (kind === 'account') {
         if (value?.id !== id) throw new TypeError('Account identity mismatch');
         try { db.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?, ?)').run(...account(value)); }
