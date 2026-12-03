@@ -172,5 +172,5 @@ test('server startup: composition creates services without host or transport wir
   const filename = 'startup-' + randomUUID() + '.sqlite';
   const service = openServer(filename);
   t.after(() => { service.close(); rmSync(new URL('../data/' + filename, import.meta.url), { force: true }); });
-  assert.deepEqual(Object.keys(service).sort(), ['accounts', 'close', 'ledger']);
+  assert.deepEqual(Object.keys(service).sort(), ['accounts', 'characters', 'close', 'ledger']);
 });
