@@ -13,6 +13,8 @@ import { openPrivateLedger } from '../sqlite-ledger.js';
 import { assertLedger } from '../ledger.js';
 import { createAccounts } from '../accounts.js';
 import { openServer } from '../index.js';
+import { DatabaseSync } from 'node:sqlite';
+import { initializeAdmin } from '../admin.js';
 import { canon } from '../../src/storage/default-canon.js';
 
 const secret = () => randomBytes(24).toString('base64url');
@@ -173,4 +175,54 @@ test('server startup: composition creates services without host or transport wir
   const service = openServer(filename);
   t.after(() => { service.close(); rmSync(new URL('../data/' + filename, import.meta.url), { force: true }); });
   assert.deepEqual(Object.keys(service).sort(), ['accounts', 'characters', 'close', 'ledger']);
+});
+
+/** Founder identity survives the legacy single-admin schema without password changes. */
+test('server founder migration: legacy database preserves the sole founder and credentials', async t => {
+  const f = fixture(t), password = secret();
+  const first = await initializeAdmin(f.ledger, { interactive: true, async credentials() { return { username: 'founder', password }; } });
+  const original = await first.authenticate('founder', password);
+  f.ledger.close();
+  const db = new DatabaseSync(fileURLToPath(f.path));
+  try {
+    db.exec(
+      'ALTER TABLE admin_accounts RENAME TO copy_admin_accounts;' +
+      'CREATE TABLE admin_accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, credential_salt TEXT NOT NULL, credential_hash TEXT NOT NULL, singleton INTEGER NOT NULL DEFAULT 1 UNIQUE CHECK(singleton=1));' +
+      'INSERT INTO admin_accounts SELECT * FROM copy_admin_accounts; DROP TABLE copy_admin_accounts;'
+    );
+  } finally { db.close(); }
+  f.reopen();
+  const migrated = await initializeAdmin(f.ledger, { interactive: true, credentials() { throw new Error('Must not prompt again'); } });
+  const identity = await migrated.authenticate('founder', password);
+  assert.equal(identity.id, original.id); assert.equal(identity.isFounder, true);
+  const second = await migrated.register('ordinary', secret(), identity.id, () => {});
+  assert.equal(f.ledger.getAdmin(second.id).singleton, null);
+  f.reopen();
+  assert.equal(f.ledger.getAdmin(identity.id).singleton, 1);
+  assert.equal(f.ledger.getAdmin(second.id).singleton, null);
+});
+test('server founder structure: immutable permanent unique marker and SQL founder-gated insertion', async t => {
+  const f = fixture(t);
+  const admins = await initializeAdmin(f.ledger, { interactive: true,
+    async credentials() { return { username: 'founder', password: secret() }; } });
+  const founder = f.ledger.findAdmin('founder');
+  const ordinary = await admins.register('ordinary', secret(), founder.id, () => {});
+  const { singleton, ...row } = founder;
+  assert.equal(singleton, 1);
+  assert.throws(() => f.ledger.createFirstAdmin({ ...row, id: randomUUID(), username: 'second_founder' }), /UNIQUE/);
+  assert.throws(() => f.ledger.createAdmin({ ...row, id: randomUUID(), username: 'forbidden' }, ordinary.id), /bootstrap/);
+  assert.throws(() => f.ledger.createAdmin({ ...row, singleton: 1 }, founder.id), /fields/);
+  const db = new DatabaseSync(fileURLToPath(f.path));
+  try {
+    assert.throws(() => db.prepare('UPDATE admin_accounts SET singleton=1 WHERE id=?').run(ordinary.id), /immutable/);
+    assert.throws(() => db.prepare('UPDATE admin_accounts SET singleton=NULL WHERE id=?').run(founder.id), /immutable/);
+    assert.throws(() => db.prepare('DELETE FROM admin_accounts WHERE id=?').run(founder.id), /permanent/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM admin_accounts WHERE singleton=1').get().n, 1);
+  } finally { db.close(); }
+});
+test('server credential guard: authorization is checked after hashing before insertion', async t => {
+  const f = fixture(t), accounts = createAccounts(f.ledger);
+  let checked = false;
+  await assert.rejects(accounts.register('too_late', secret(), () => { checked = true; throw new Error('Revoked'); }), /Revoked/);
+  assert.equal(checked, true); assert.equal(accounts.getByUsername('too_late'), null);
 });
