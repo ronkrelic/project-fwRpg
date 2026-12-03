@@ -953,3 +953,106 @@ production deployment/backup automation is claimed. SQLite and scrypt calls
 serve a headless single-process composition; transaction callbacks must be
 synchronous trusted code. General private-record values must be JSON-serializable.
 Future credential parameter changes require explicit schema/migration design.
+
+
+## Private characters and the ledger of everything
+
+This section supersedes the earlier account-only build's deferred-character cap.
+Characters add **no gameplay system or saved authority**: **33 systems / 25 saved
+authorities**, unchanged. Public canon stays read-only.
+
+### Owner policy and mechanical character names
+
+The owner explicitly chose **at most 3 characters per account**, enforced at
+creation with `Character limit is 3 per account`. Deletion frees a slot. Character
+canonical names are **globally unique across this server**, not per account.
+Account usernames remain globally unique in their own, separate namespace:
+an account username and character name may be identical. Deleting a character
+releases its name; no reservation, rename or transfer feature is provided.
+
+Mechanical rules differ from usernames: names are 2–32 ASCII characters after
+trimming outer whitespace and collapsing runs of ASCII spaces. Words contain
+letters only, separated by one space, apostrophe or hyphen; no leading/trailing
+separator, adjacent separators, digits, underscores, controls or Unicode letters.
+The display form preserves letter case; canonical form lowercases ASCII. This
+avoids pretending to implement Unicode case folding/confusable policy. Display
+and canonical forms live in private metadata, not a new STAT authority. Registration
+names do not rewrite CharacterSystem's identity; the embedding game authors that
+correspondence and the authority graph explicitly.
+
+### Headless service and account isolation
+
+`openServer(filename)` now returns `{ledger, accounts, characters, close}`.
+Every character operation requires a trusted authenticated account ID supplied by
+the embedding application, **not an authentication endpoint**. Never accept an
+account ID directly from an unauthenticated client.
+
+- `characters.create(accountId, displayName)`: under an existing account; returns
+  `{id, accountId, displayName, canonicalName, createdAt}`. No save is synthesized.
+- `characters.list(accountId)`: only that account's characters, in ID order.
+- `characters.getById(accountId, characterId)`: owned identity or null.
+- `characters.delete(accountId, characterId)`: owned deletion boolean.
+- `characters.save(accountId, characterId, savegame)`: calls existing
+  `SaveGame.save()` and atomically replaces the whole opaque save; returns boolean.
+- `characters.load(accountId, characterId)`: detached whole save or null.
+- `characters.restore(accountId, characterId, savegame, services = {})`: delegates
+  to existing `SaveGame.restore(save, services)`, returning fresh authorities or null.
+  The embedding game must swap/recompose ALL returned references together.
+
+Foreign and absent characters return the same null/false; denied access invokes
+no save/restore callback. SQL predicates scope reads, deletes, replacement writes
+and enumeration by account. The raw ledger remains a privileged **server
+composition capability**, never a client API; its existing account CRUD is not an
+authorization service. Generic private-record kinds `character` and `character_save`
+are now reserved against shadow records. Accounts deletion cascades characters
+and saves through foreign keys; character deletion also removes its save.
+
+### Survey result and exact authority mapping
+
+`src/systems/savegame.js` already provides a whole-save face: `SaveGame.save()`
+walks the authored save order, returning detached lossless JSON exactly
+`{authorityKey: snapshot}`. Restore checks exact keys and stages fresh built-ins
+in dependency order. LocalHost, ServerHost and ConsensusHost `snapshot()` all
+reuse this save face. ServerHost's granular session projections are NOT full
+saves; ConsensusHost's clock/random/fingerprint checkpoint envelope is NOT the
+character ledger. Those host protocols are unchanged.
+
+Hand-editable `server/sql/characters.sql` defines character identity and
+`character_saves(character_id, data)`: **one whole-save JSON blob per character**,
+not 25 independently mutable rows. Each of the 25 authority keys maps directly
+to its original complete snapshot inside that blob. No authority is split,
+duplicated into SQL stat columns, interpreted, repaired or migrated by storage.
+There are no partial authority queries. Lossily serializable values are rejected,
+not transformed; JSON encoding is transport only. Framework shape, serialization,
+validation and meaning remain exclusively SaveGame's. The server imports no
+framework source: the embedding game injects its existing SaveGame object.
+
+Compose a character-scoped SaveGame in game-owned embedding code, call
+`characters.save(accountId, characterId, savegame)` between operations with a stable
+injected clock, then later `characters.restore(accountId, characterId, savegame,
+services)` and compose around the fresh references. Persistence is explicit,
+not autosave. A whole-save includes any population/world state the game puts in
+its manifest: the server **does not filter/project a shared world into a character**.
+The embedding must supply the intended graph and authored services.
+
+### Honest caps and execution coverage
+
+SQLite FK cascades physically remove saves, UNIQUE enforces the independent
+global character namespace, and an SQL trigger also enforces the owner's
+3-character cap across connections. Creation uses a synchronous immediate
+transaction. Save replacement is one ownership-checked SQL statement. Snapshot
+side effects retain SaveGame's caveat: failure does not undo live authority
+mutations, but it leaves the previous persisted save intact.
+
+No rendering, HTTP, sockets, network login, ServerHost login/session wiring,
+automatic world slicing, rename/transfer, account recovery, format versioning or
+migration ships here. Node remains pinned to 24.x in CI (built-in node:sqlite,
+stability 1.2 release candidate as documented above). No dependency or LICENSE
+was added. The database stays private runtime state in gitignored server/data.
+
+Run `npm test` and `npm --prefix server test` (TAP in CI). Named character tests
+cover lifecycle, normalization, globally unique separate namespaces, cap,
+account isolation, physical cascades, rollback, file-backed close/reopen deep
+equality, opaque replacement, rejected lossy JSON, a real 25-authority fresh restore,
+canon-write refusal and unchanged 33/25 census. The existing recursive src/server
+dependency fence also covers the new service. This storage is never a 26th authority.
