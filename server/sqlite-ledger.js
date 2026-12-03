@@ -14,6 +14,7 @@ import { assertLedger } from './ledger.js';
 const directory = fileURLToPath(new URL('./data', import.meta.url));
 const schema = readFileSync(new URL('./sql/accounts.sql', import.meta.url), 'utf8');
 const characterSchema = readFileSync(new URL('./sql/characters.sql', import.meta.url), 'utf8');
+const wireSchema = readFileSync(new URL('./sql/wire.sql', import.meta.url), 'utf8');
 const columns = ['id', 'username', 'created_at', 'credential_salt', 'credential_hash'];
 /** Open runtime state at startup, initialize hand-authored schema, return a ledger. */
 export function openPrivateLedger(filename = 'private.sqlite') {
@@ -30,7 +31,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   }
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
-  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); }
+  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); db.exec(wireSchema); }
   catch (error) { db.close(); throw error; }
   let closed = false, active = false;
   const ready = () => { if (closed) throw new Error('Private ledger is closed'); };
@@ -118,6 +119,22 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Username index lookup is private; it is not a public credential response. */
     findAccount(username) { ready(); key(username); return result(db.prepare('SELECT * FROM accounts WHERE username=?').get(username)); },
+    /** Separate population: SQL singleton forbids any second admin, even races. */
+    hasAdmin() { ready(); return !!db.prepare('SELECT 1 FROM admin_accounts LIMIT 1').get(); },
+    findAdmin(username) { ready(); return result(db.prepare('SELECT * FROM admin_accounts WHERE username=?').get(username)); },
+    getAdmin(id) { ready(); return result(db.prepare('SELECT * FROM admin_accounts WHERE id=?').get(id)); },
+    createFirstAdmin(row) {
+      ready();
+      db.prepare('INSERT INTO admin_accounts(id,username,created_at,credential_salt,credential_hash) VALUES(?,?,?,?,?)').run(...account(row));
+      return result(row);
+    },
+    /** One opaque world record: never inspect or project authorities. */
+    readWorldSave() { ready(); const row = db.prepare('SELECT data FROM world_save WHERE singleton=1').get(); return row ? JSON.parse(row.data) : null; },
+    writeWorldSave(value) {
+      ready(); const text = JSON.stringify(value);
+      if (typeof text !== 'string' || !isDeepStrictEqual(value, JSON.parse(text))) throw new TypeError('Save must be lossless JSON data');
+      db.prepare('INSERT INTO world_save VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET data=excluded.data').run(text);
+    },
     /** Roll back every write on failure; never commit a promise before it settles. */
     transaction(write) {
       ready();
