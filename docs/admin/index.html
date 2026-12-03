@@ -1,5 +1,105 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="fwRpg: a headless-first RPG framework in plain JavaScript. Zero dependencies. One world, three ways to host."><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><link rel="icon" href="data:,"><title>Future admin area | fwRpg</title><style>
-/* Shared visual language; all artwork is CSS, with no remote assets. */
-:root{color-scheme:dark;--bg:#0c0e12;--panel:#14181e;--ink:#f1ede4;--muted:#a6a8ae;--gold:#e5b766;--line:#303036}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}a{color:inherit;text-decoration:none}a:focus-visible{outline:2px solid var(--gold);outline-offset:6px}a:hover{color:var(--gold)}.wrap{width:min(1120px,88%);margin:auto}.skip{position:absolute;left:6%;top:-60px;background:var(--gold);color:#111;padding:8px}.skip:focus{top:8px;z-index:10}header{border-bottom:1px solid var(--line)}nav{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:88px}.brand{font-size:25px;font-weight:850;letter-spacing:-1px}.brand span{color:var(--gold)}.navlinks{display:flex;gap:26px;font-size:13px}.eyebrow{color:var(--gold);font-size:11px;letter-spacing:3px;text-transform:uppercase;font-weight:750}.hero{display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:50px;padding:90px 0 75px}h1{font-size:clamp(44px,6.5vw,82px);line-height:1.04;letter-spacing:-3px;margin:24px 0}h1 em{font-style:normal;color:var(--gold)}p{color:var(--muted);max-width:64ch}.lead{font-size:18px;max-width:46ch}.buttons{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}.button{padding:12px 22px;border:1px solid var(--line);font-size:13px;font-weight:700}.button.primary{background:var(--gold);color:#15120c;border-color:var(--gold)}.button:hover{border-color:var(--gold)}.art{min-height:340px;display:grid;place-items:center;position:relative;background:radial-gradient(ellipse,#b47c2520,transparent 68%)}.sigil{width:230px;height:230px;border:1px solid #e5b76666;transform:rotate(45deg);position:relative;box-shadow:0 0 80px #e5b7660c,inset 0 0 65px #e5b7660c}.sigil:before{content:'';position:absolute;inset:22px;border:1px solid #e5b76644}.sigil:after{content:'';position:absolute;inset:58px;border:2px solid var(--gold);box-shadow:0 0 32px #e5b76625}.art strong{position:absolute;color:var(--gold);font:700 66px/1 Georgia,serif;letter-spacing:-7px}.art small{position:absolute;bottom:0;color:var(--muted);font-size:9px;letter-spacing:3px}.stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line)}.stat{padding:24px 28px;border-right:1px solid var(--line)}.stat:last-child{border:0}.stat b{font-size:36px;display:block;line-height:1.2}.stat span{font-size:11px;color:var(--muted);letter-spacing:1px;text-transform:uppercase}section{padding:76px 0;border-bottom:1px solid var(--line)}h2{font-size:clamp(28px,4vw,42px);letter-spacing:-1.4px;line-height:1.2;margin:15px 0 22px}h3{font-size:21px;margin:15px 0}.intro{display:grid;grid-template-columns:1fr 1fr;gap:65px}.principles{padding:0;list-style:none}.principles li{border-top:1px solid var(--line);padding:13px 0;color:var(--muted)}.principles b{color:var(--ink)}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:35px}.card{background:var(--panel);border:1px solid var(--line);padding:28px}.card .num{font:12px ui-monospace,monospace;color:var(--gold)}.card p{font-size:14px}.tag{font-size:10px;text-transform:uppercase;letter-spacing:1.4px;color:var(--gold)}.note{font-size:13px;padding:22px 0 0}.next{background:linear-gradient(110deg,#e5b76609,transparent);padding:36px;border-left:2px solid var(--gold)}footer{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap;padding:34px 0;font-size:11px;color:var(--muted)}footer strong{color:var(--gold);font-weight:500}.placeholder{min-height:67vh;padding:90px 0}.placeholder h1{max-width:900px}.status{display:inline-block;border:1px solid #e5b76655;color:var(--gold);font-size:11px;padding:6px 12px;letter-spacing:2px}@media(max-width:700px){nav{align-items:flex-start;padding:20px 0;gap:14px;flex-direction:column}.navlinks{gap:20px;font-size:12px}.hero{grid-template-columns:1fr;padding:55px 0 45px;gap:10px}.art{min-height:290px}.sigil{width:185px;height:185px}h1{letter-spacing:-2px}.stats{grid-template-columns:1fr 1fr}.stat{padding:20px;border-bottom:1px solid var(--line)}.stat:nth-child(2){border-right:0}.intro{grid-template-columns:1fr;gap:15px}.cards{grid-template-columns:1fr}section{padding:50px 0}.card{padding:24px}.next{padding:24px}.placeholder{padding:55px 0}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style></head><body><a class="skip" href="#main">Skip to content</a><header><nav class="wrap" aria-label="Main navigation"><a class="brand" href="../">fw<span>Rpg</span></a><a href="../">← Back to the foundation</a></nav></header><main id="main" class="wrap placeholder"><div class="eyebrow">fwRpg / Behind the world</div><h1>A place to shape<br><em>what comes next.</em></h1><span class="status">FUTURE ADMIN AREA</span><p class="lead">This is the future admin area for fwRpg. It is a visual placeholder only: no forms, controls, sign-in or administration functionality are implemented here. No access-control behavior is provided or implied.</p><div class="buttons"><a class="button primary" href="../">Explore the framework →</a><a class="button" href="../play/">Future play space →</a></div></main><footer class="wrap"><span>Designed and Made by Relic &amp; Ember Studios</span><strong>We wake worlds.</strong></footer></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="fwRpg server administration: separate admin accounts and founder-only admin creation."><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https: http:; img-src data:; base-uri 'none'; form-action 'none'"><link rel="icon" href="data:,"><title>Admin panel | fwRpg</title><style>
+/* Local dark/amber controls, no remote assets. */
+:root{color-scheme:dark;--bg:#0c0e12;--panel:#14181e;--ink:#f1ede4;--muted:#a6a8ae;--gold:#e5b766;--line:#303036}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,sans-serif}a{color:inherit;text-decoration:none}a:hover{color:var(--gold)}.wrap{width:min(1120px,88%);margin:auto}.skip{position:absolute;top:-60px;left:6%;background:var(--gold);color:#111;padding:8px}.skip:focus{top:8px}header{border-bottom:1px solid var(--line)}nav{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:88px}.brand{font-size:25px;font-weight:850;letter-spacing:-1px}.brand span,h1 em{color:var(--gold);font-style:normal}.eyebrow{color:var(--gold);font-size:11px;letter-spacing:3px;text-transform:uppercase;font-weight:750}h1{font-size:clamp(38px,7vw,64px);line-height:1.1;letter-spacing:-2px}h2{font-size:24px;letter-spacing:-.5px}p,small{color:var(--muted)}[hidden]{display:none!important}.admin{padding:56px 0}section.card,form.card{border:1px solid var(--line);background:var(--panel);padding:24px;border-radius:12px;margin:24px 0}label{display:block;margin:12px 0}input,button{font:inherit;border:1px solid var(--line);border-radius:5px;padding:10px 12px}input{display:block;width:100%;max-width:520px;background:var(--bg);color:var(--ink)}button{cursor:pointer;background:var(--gold);color:#111;margin:8px 12px 8px 0}button:disabled{opacity:.6;cursor:wait}a:focus-visible,input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;border-bottom:1px solid var(--line);padding:10px;overflow-wrap:anywhere}#notice{color:var(--gold);min-height:2em}footer{border-top:1px solid var(--line);padding:28px 0;display:flex;justify-content:space-between;gap:24px;color:var(--muted);font-size:12px}footer strong{color:var(--gold)}@media(max-width:700px){.grid{display:block}nav,footer{flex-wrap:wrap;gap:8px;padding:16px 0}section.card,form.card{padding:16px}}
+</style></head><body><a class="skip" href="#main">Skip to content</a><header><nav class="wrap" aria-label="Main navigation"><a class="brand" href="../">fw<span>Rpg</span></a><a href="../">← Back to the foundation</a></nav></header>
+<main id="main" class="wrap admin"><div class="eyebrow">fwRpg / Behind the world</div><h1>The admin <em>panel.</em></h1>
+<p>This page is public static content, not an access-control boundary. Only an authenticated, separate server admin session can read accounts or create them. Player accounts cannot sign in here.</p>
+<p>No deletes, bans, password resets or world operations. Plain HTTP is the server default, not TLS. Use an HTTPS reverse proxy for a remote server; an HTTPS website normally cannot call remote plain HTTP. Configure the server origin allowlist with this site's origin. No third-party assets, analytics or automatic API requests.</p>
+<p id="notice" role="status" aria-live="polite">Sign in to a trusted server to continue.</p>
+<form id="login" class="card"><h2>Admin sign in</h2><label>Server API origin<input id="origin" type="url" placeholder="https://rpg.example.org" required autocomplete="url"></label><small>Exact origin only, no path. Credentials are sent only to the server entered here. Verify it before signing in.</small><label>Admin username<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username"></label><label>Password<input name="password" type="password" required autocomplete="current-password"></label><button>Sign in</button><p>The Bearer token stays in this tab's memory only, never browser storage. Reloading forgets it. Server sessions expire after 12 hours by default.</p></form>
+<div id="panel" hidden><section class="card"><h2>Session</h2><p id="identity"></p><button id="refresh" type="button">Refresh accounts</button><button id="logout" type="button">Log out</button><small>Logout forgets the local token even if offline; a failed server logout leaves that session valid until expiry.</small></section>
+<section class="card"><h2>Player accounts</h2><div class="table-scroll"><table><thead><tr><th scope="col">Username</th><th scope="col">Created (UTC)</th><th scope="col">Characters</th></tr></thead><tbody id="players"></tbody></table></div></section>
+<section class="card"><h2>Admin accounts</h2><div class="table-scroll"><table><thead><tr><th scope="col">Username</th><th scope="col">Created (UTC)</th></tr></thead><tbody id="admins"></tbody></table></div></section>
+<div class="grid"><form id="create-player" class="card"><h2>Create player account</h2><label>Username<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="off"></label><label>Supplied password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><small>8–1024 UTF-8 bytes. Share securely outside this panel. Passwords are never returned by the API.</small><br><button>Create player</button></form>
+<form id="create-admin" class="card" hidden><h2>Create admin account</h2><p>Only the first-launch founder can create admins. New admins can create players and read lists, but can never create admins.</p><label>Username<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="off"></label><label>Supplied password<input name="password" type="password" required minlength="8" autocomplete="new-password"></label><small>8–1024 UTF-8 bytes. This creates an admin, not a player or character.</small><br><button>Create admin</button></form></div><p id="founder-note" hidden>Only the founder, created at interactive first launch, can create admin accounts. This session can create players and read both lists.</p>
+<p>Public player self-registration at POST /register stays open. Usernames are 3–32 ASCII letters, digits or underscores, normalized to lowercase, unique within each population. The two populations may share a username. Lists expose creation times and player character counts only, never credentials or character names.</p></div></main><footer class="wrap"><span>Designed and Made by Relic &amp; Ember Studios</span><strong>We wake worlds.</strong></footer>
+<script>
+/** Admin UI only: all truth and authorization live on the configured server. */
+(() => {
+  const $ = id => document.getElementById(id);
+  let token = '', base = '', generation = 0;
+  const notice = message => { $('notice').textContent = message; };
+  /** Never persist tokens or render server-controlled text as HTML. */
+  function forget() {
+    token = ''; base = ''; generation++;
+    $('panel').hidden = true; $('login').hidden = false;
+    $('create-admin').hidden = true;
+    $('players').replaceChildren(); $('admins').replaceChildren();
+    $('identity').textContent = '';
+    for (const id of ['login', 'create-player', 'create-admin']) $(id).elements.password.value = '';
+  }
+  /** Bearer is not a cookie: omit browser credentials and forbid redirects. */
+  async function api(path, method = 'GET', data) {
+    const current = generation;
+    const response = await fetch(base + path, { method, credentials: 'omit', redirect: 'error', cache: 'no-store',
+      headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(data ? { 'Content-Type': 'application/json' } : {}) },
+      body: data ? JSON.stringify(data) : undefined });
+    if (current !== generation) throw Error('Stale request');
+    if (response.status === 401) forget();
+    if (!response.ok) throw Error('Request failed');
+    return response.json();
+  }
+  /** Restrict the entered destination to a serialized HTTP(S) origin. */
+  function serverOrigin(value) {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw Error('Invalid origin');
+    return url.origin;
+  }
+  function rows(id, accounts, fields) {
+    $(id).replaceChildren(...accounts.map(account => {
+      const tr = document.createElement('tr');
+      for (const field of fields) { const td = document.createElement('td'); td.textContent = String(account[field]); tr.append(td); }
+      return tr;
+    }));
+  }
+  async function refresh() {
+    const list = await api('/admin/accounts');
+    rows('players', list.players, ['username', 'createdAt', 'characterCount']);
+    rows('admins', list.admins, ['username', 'createdAt']);
+  }
+  /** Lock a form during a request; generic failures never echo server details. */
+  async function busy(form, work) {
+    const button = form.querySelector('button'); button.disabled = true;
+    try { await work(); } catch { notice('Request failed. Check credentials, server availability and origin configuration; refresh before retrying a creation.'); }
+    finally { button.disabled = false; }
+  }
+  $('login').addEventListener('submit', event => {
+    event.preventDefault();
+    busy($('login'), async () => {
+      const savedPassword = $('login').elements.password.value;
+      forget(); base = serverOrigin($('origin').value.trim());
+      const form = $('login');
+      // Password is read before clearing, and is never copied to storage or logs.
+      const data = { username: form.elements.username.value, password: savedPassword };
+      const login = await api('/admin/login', 'POST', data); token = login.token;
+      const session = await api('/admin/session');
+      if (session.kind !== 'admin') { forget(); throw Error('Wrong population'); }
+      await refresh();
+      $('identity').textContent = session.account.username + (session.account.isFounder ? ' — founder' : ' — admin') + ' | ' + base + ' | Expires: ' + new Date(session.expiresAt).toISOString();
+      $('create-admin').hidden = !session.account.isFounder;
+      $('founder-note').hidden = !!session.account.isFounder;
+      $('login').hidden = true; $('panel').hidden = false; notice('Signed in.');
+    });
+  });
+  for (const [id, path] of [['create-player', '/admin/accounts'], ['create-admin', '/admin/admins']]) {
+    const form = $(id);
+    form.addEventListener('submit', event => {
+      event.preventDefault(); busy(form, async () => {
+        const data = { username: form.elements.username.value, password: form.elements.password.value };
+        form.elements.password.value = '';
+        await api(path, 'POST', data); form.reset();
+        notice('Account created. Password is not returned; deliver the supplied password securely.');
+        try { await refresh(); } catch { notice('Account created, but list refresh failed. Refresh accounts; do not recreate it.'); }
+      });
+    });
+  }
+  $('refresh').addEventListener('click', async () => { try { await refresh(); notice('Account lists refreshed.'); } catch { notice('Refresh failed. Sign in again if the session expired.'); } });
+  $('logout').addEventListener('click', async () => {
+    $('logout').disabled = true;
+    try { await api('/admin/logout', 'POST'); notice('Logged out.'); }
+    catch { notice('Local session cleared. Server logout could not be confirmed; its session may remain until expiry.'); }
+    finally { forget(); $('logout').disabled = false; }
+  });
+})();
+</script></body></html>
