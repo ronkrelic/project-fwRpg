@@ -1,0 +1,48 @@
+The RPG Foundation License
+
+Copyright (c) 2026 Relic & Ember Studios.
+
+Scope
+
+This license covers the software and documentation authored by Relic & Ember
+Studios in this repository, including src/, server/, canon/, tests/, and the
+docs site code (the "Software"), except for the third-party works below.
+
+Grant
+
+Anyone may use, copy, modify, and build with this Software for personal,
+noncommercial, and educational purposes, including publicly releasing free
+noncommercial works made with it, subject to the terms of this license.
+
+Attribution
+
+Any release, public distribution, or published work made with or derived from
+this Software must include clear credit to the studio, worded:
+
+Built with The RPG Foundation by Relic & Ember Studios
+
+Place this credit in a reasonably visible place, such as a title or credits
+screen, README, or about page.
+
+Commercial use
+
+Any commercial use, distribution, sale, or product built with this Software
+requires prior written permission from Relic & Ember Studios. Permission is
+obtainable via the repository owner
+(https://github.com/ronkrelic).
+
+Third-party works
+
+The vendored libraries under vendor/sqlite/ (sql.js 1.13.0) and vendor/three/
+(three.js r187) are third-party works, left unedited by this license and
+licensed under their own upstream licenses committed alongside them. Nothing
+in this license applies to them or restricts them. Their upstream terms govern
+anyone's use of them, including commercial use allowed by those terms.
+
+No warranty
+
+The Software is provided "as is", without warranty of any kind.
+
+Reservation of rights
+
+All rights not expressly granted here are reserved by Relic & Ember Studios.
