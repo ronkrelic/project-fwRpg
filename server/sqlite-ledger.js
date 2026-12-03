@@ -31,7 +31,18 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   }
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
-  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); db.exec(wireSchema); }
+  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); db.exec(wireSchema);
+    // Legacy wire databases enforced one admin total. Rebuild only that private
+    // table, preserving credentials and the unique first-bootstrap marker.
+    if (db.prepare('PRAGMA table_info(admin_accounts)').all().some(c => c.name === 'singleton' && c.notnull)) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.exec('ALTER TABLE admin_accounts RENAME TO legacy_admin_accounts');
+        db.exec(wireSchema);
+        db.exec('INSERT INTO admin_accounts SELECT * FROM legacy_admin_accounts; DROP TABLE legacy_admin_accounts; COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    }
+  }
   catch (error) { db.close(); throw error; }
   let closed = false, active = false;
   const ready = () => { if (closed) throw new Error('Private ledger is closed'); };
@@ -119,14 +130,29 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Username index lookup is private; it is not a public credential response. */
     findAccount(username) { ready(); key(username); return result(db.prepare('SELECT * FROM accounts WHERE username=?').get(username)); },
-    /** Separate population: SQL singleton forbids any second admin, even races. */
+    /** Separate population: only the first bootstrap owns the unique marker. */
     hasAdmin() { ready(); return !!db.prepare('SELECT 1 FROM admin_accounts LIMIT 1').get(); },
     findAdmin(username) { ready(); return result(db.prepare('SELECT * FROM admin_accounts WHERE username=?').get(username)); },
     getAdmin(id) { ready(); return result(db.prepare('SELECT * FROM admin_accounts WHERE id=?').get(id)); },
     createFirstAdmin(row) {
       ready();
-      db.prepare('INSERT INTO admin_accounts(id,username,created_at,credential_salt,credential_hash) VALUES(?,?,?,?,?)').run(...account(row));
+      db.prepare('INSERT INTO admin_accounts(id,username,created_at,credential_salt,credential_hash,singleton) VALUES(?,?,?,?,?,1)').run(...account(row));
       return result(row);
+    },
+    /** Panel-only insertion; an existing bootstrap is required in the same SQL statement. */
+    createAdmin(row, founderId) {
+      ready();
+      const inserted = db.prepare('INSERT INTO admin_accounts(id,username,created_at,credential_salt,credential_hash) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_accounts WHERE singleton=1 AND id=?)').run(...account(row), founderId);
+      if (!inserted.changes) throw new Error('Admin bootstrap required');
+      return result(row);
+    },
+    /** Explicit public projections: credential columns and character identities never escape. */
+    listAccounts() {
+      ready();
+      return {
+        players: db.prepare('SELECT a.username, a.created_at AS createdAt, (SELECT COUNT(*) FROM characters c WHERE c.account_id=a.id) AS characterCount FROM accounts a ORDER BY a.username').all().map(result),
+        admins: db.prepare('SELECT username, created_at AS createdAt FROM admin_accounts ORDER BY username').all().map(result)
+      };
     },
     /** One opaque world record: never inspect or project authorities. */
     readWorldSave() { ready(); const row = db.prepare('SELECT data FROM world_save WHERE singleton=1').get(); return row ? JSON.parse(row.data) : null; },
