@@ -40,6 +40,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
         db.exec('ALTER TABLE admin_accounts RENAME TO legacy_admin_accounts');
         db.exec(wireSchema);
         db.exec('INSERT INTO admin_accounts SELECT * FROM legacy_admin_accounts; DROP TABLE legacy_admin_accounts; COMMIT');
+        db.exec(wireSchema); // Recreate trigger names formerly attached to the legacy table.
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     }
   }
