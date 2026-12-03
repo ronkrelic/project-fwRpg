@@ -1398,3 +1398,27 @@ are on the roadmap; no rendered game client is included today.
 Designed and Made by Relic & Ember Studios
 
 We wake worlds.
+
+## Licensing
+
+The studio-authored framework is free for personal, noncommercial, and learning
+use, including publicly releasing free noncommercial works made with it.
+
+Any release, public distribution, or published work made with or derived from
+the framework must include clear credit in a reasonably visible place (a title
+or credits screen, README, or about page):
+
+> Built with The RPG Foundation by Relic & Ember Studios
+
+Any commercial use, distribution, sale, or product built with the framework
+requires prior written permission from Relic & Ember Studios. Contact the
+[repository owner](https://github.com/ronkrelic) for permission.
+
+The third-party libraries in `vendor/sqlite/` (sql.js 1.13.0) and `vendor/three/`
+(three.js r187) remain unedited by this licensing change and remain free to use
+under their own upstream licenses committed alongside them. The framework
+license does not apply to them or restrict the rights their upstream terms grant.
+
+See [LICENSE](LICENSE) for the full framework terms. This section supersedes
+earlier milestone statements in this append-only README that no framework
+license is included or that licensing remains undecided.
