@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
   created_at TEXT NOT NULL,
   credential_salt TEXT NOT NULL,
   credential_hash TEXT NOT NULL,
-  singleton INTEGER NOT NULL DEFAULT 1 UNIQUE CHECK(singleton=1)
+  singleton INTEGER UNIQUE CHECK(singleton=1)
 );
 -- A whole opaque world SaveGame; never a character projection.
 CREATE TABLE IF NOT EXISTS world_save (
