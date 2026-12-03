@@ -7,7 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
-import { rmSync } from 'node:fs';
+import { rmSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { openServer } from '../index.js';
 import { openHttpServer } from '../http.js';
@@ -504,4 +505,105 @@ test('panel CORS: configuration rejects wildcard opaque and non-origin entries',
   for (const allowedOrigins of ['*', ['*'], ['null'], ['https://example.org/'], ['https://example.org/path'], ['ftp://example.org'], ['https://user@example.org']]) {
     await assert.rejects(openHttpServer({}, { world: composition(), allowedOrigins }), /Invalid allowed origins/);
   }
+});
+
+/** Execute the actual inline UI script against a minimal DOM/transport double.
+ * Loopback tests above prove the real API; these prove UI state and request wiring.
+ */
+function panelUI(handler) {
+  const html = readFileSync(new URL('../../docs/admin/index.html', import.meta.url), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes = {}, requests = [];
+  const element = () => ({ hidden: false, disabled: false, value: '', textContent: '', children: [], handlers: {},
+    addEventListener(type, fn) { this.handlers[type] = fn; },
+    replaceChildren(...children) { this.children = children; }, append(child) { this.children.push(child); },
+    querySelector() { return this.button; }, reset() { for (const input of Object.values(this.elements)) input.value = ''; }
+  });
+  for (const id of ['notice', 'panel', 'login', 'create-player', 'create-admin', 'players', 'admins', 'identity', 'origin', 'founder-note', 'refresh', 'logout']) nodes[id] = element();
+  for (const id of ['login', 'create-player', 'create-admin']) {
+    nodes[id].elements = { username: element(), password: element() }; nodes[id].button = element();
+  }
+  nodes.panel.hidden = true; nodes['create-admin'].hidden = true; nodes['founder-note'].hidden = true;
+  runInNewContext(script, { URL, Date, document: { getElementById: id => nodes[id], createElement: element },
+    async fetch(url, options) {
+      requests.push({ url, options });
+      const result = await handler(url, options);
+      return { status: result.status ?? 200, ok: (result.status ?? 200) < 400, async json() { return result.data; } };
+    }
+  });
+  return { nodes, requests,
+    async fire(id, type = 'submit') {
+      await nodes[id].handlers[type]({ preventDefault() {} });
+      await until(() => !nodes[id].button?.disabled);
+    },
+    async login() {
+      nodes.origin.value = 'https://example.test'; nodes.login.elements.username.value = 'operator';
+      nodes.login.elements.password.value = secret(); await this.fire('login');
+    }
+  };
+}
+/** Deterministic fake API: no test credentials or tokens leave the VM. */
+function panelReplies(founder = true) {
+  return async url => {
+    const path = new URL(url).pathname;
+    if (path === '/admin/login') return { data: { token: 'test-only-ephemeral-token' } };
+    if (path === '/admin/session') return { data: { kind: 'admin', account: { username: 'operator', isFounder: founder }, expiresAt: 43200000 } };
+    if (path === '/admin/accounts') return { data: { players: [{ username: '<not-html>', createdAt: '2026-12-03T00:00:00Z', characterCount: 2 }], admins: [{ username: 'operator', createdAt: '2026-12-03T00:00:00Z' }] } };
+    return { data: { ok: true } };
+  };
+}
+test('panel UI: initial page is inert; founder login wires Bearer omit and safe text rendering', async () => {
+  const ui = panelUI(panelReplies());
+  assert.equal(ui.requests.length, 0); assert.equal(ui.nodes.panel.hidden, true);
+  await ui.login();
+  assert.equal(ui.nodes.panel.hidden, false); assert.equal(ui.nodes.login.hidden, true);
+  assert.equal(ui.nodes['create-admin'].hidden, false);
+  assert.equal(ui.nodes.login.elements.password.value, '');
+  assert.equal(ui.requests.length, 3);
+  assert.equal(JSON.parse(ui.requests[0].options.body).password.length > 0, true);
+  for (const req of ui.requests) { assert.equal(req.options.credentials, 'omit'); assert.equal(req.options.redirect, 'error'); }
+  assert.equal(ui.requests[0].options.headers.Authorization, undefined);
+  assert.match(ui.requests[1].options.headers.Authorization, /^Bearer /);
+  assert.equal(ui.nodes.players.children[0].children[0].textContent, '<not-html>');
+  await ui.fire('logout', 'click');
+  assert.equal(ui.nodes.panel.hidden, true); assert.equal(ui.nodes.login.hidden, false);
+  assert.equal(ui.nodes.players.children.length, 0);
+});
+test('panel UI: ordinary admin has no create-admin form but can create a player', async () => {
+  const replies = panelReplies(false);
+  const ui = panelUI(async (url, options) => options.method === 'POST' && url.endsWith('/admin/accounts') ? { status: 201, data: { kind: 'player' } } : replies(url, options));
+  await ui.login();
+  assert.equal(ui.nodes['create-admin'].hidden, true); assert.equal(ui.nodes['founder-note'].hidden, false);
+  ui.nodes['create-player'].elements.username.value = 'new_player';
+  ui.nodes['create-player'].elements.password.value = secret();
+  await ui.fire('create-player');
+  assert.match(ui.nodes.notice.textContent, /Account created/);
+  assert.equal(ui.nodes['create-player'].elements.password.value, '');
+  assert.equal(ui.requests.some(req => req.url.endsWith('/admin/accounts') && req.options.method === 'POST'), true);
+});
+test('panel UI: invalid destinations never receive credentials; failures stay generic', async () => {
+  for (const origin of ['https://example.test/path', 'https://user@example.test', 'ftp://example.test', 'https://example.test?query']) {
+    const ui = panelUI(() => { throw Error('must not request'); });
+    ui.nodes.origin.value = origin; ui.nodes.login.elements.password.value = secret();
+    await ui.fire('login');
+    assert.equal(ui.requests.length, 0); assert.equal(ui.nodes.panel.hidden, true);
+    assert.match(ui.nodes.notice.textContent, /^Request failed/);
+  }
+  const ui = panelUI(async () => ({ status: 401, data: { error: 'private implementation detail' } }));
+  await ui.login(); assert.equal(ui.nodes.panel.hidden, true);
+  assert.equal(ui.nodes.notice.textContent.includes('private implementation detail'), false);
+});
+test('panel UI: successful creation is not misreported when account refresh fails', async () => {
+  const replies = panelReplies(); let created = false;
+  const ui = panelUI(async (url, options) => {
+    if (url.endsWith('/admin/accounts') && options.method === 'POST') { created = true; return { status: 201, data: { kind: 'player' } }; }
+    if (created) throw Error('Offline');
+    return replies(url, options);
+  });
+  await ui.login();
+  ui.nodes['create-player'].elements.username.value = 'new_player'; ui.nodes['create-player'].elements.password.value = secret();
+  await ui.fire('create-player');
+  assert.match(ui.nodes.notice.textContent, /Account created, but list refresh failed/);
+  await ui.fire('logout', 'click');
+  assert.equal(ui.nodes.panel.hidden, true); assert.match(ui.nodes.notice.textContent, /could not be confirmed/);
 });
