@@ -1056,3 +1056,164 @@ account isolation, physical cascades, rollback, file-backed close/reopen deep
 equality, opaque replacement, rejected lossy JSON, a real 25-authority fresh restore,
 canon-write refusal and unchanged 33/25 census. The existing recursive src/server
 dependency fence also covers the new service. This storage is never a 26th authority.
+
+## Online HTTP wire: the shared world remembers itself
+
+This section extends the earlier storage-only milestones above. **Solo
+(LocalHost) and co-op (ConsensusHost) keep the per-character ledger of everything;
+online, the shared world remembers itself, and characters live in it as entities.**
+There is one ServerHost and one authority composition, not one world per login.
+No new system or saved authority: the census remains **33 systems / 25 saved
+authorities**, and existing host contracts and SaveGame shapes are unchanged.
+
+### Composition, entity mapping and persistence
+
+Import `openHttpServer` from `server/http.js` and `openServer` from
+`server/index.js`. This Node-only layer uses node:http, crypto, node:sqlite and
+the existing RFC 6455 transport, with no new dependencies or rendering.
+
+`await openHttpServer(server, {world, host='127.0.0.1', port=0})` returns
+`{host, listener, address, adminAvailable, adminUnavailableReason, saveWorld, close}`.
+`address.port` is the assigned port; choose a configured port for deployment.
+`close()` is asynchronous and idempotent and owns the listener AND the supplied
+server/database. Await it, including from the embedding process's signal handler.
+No process-global signal handlers or tick loop are installed by the library.
+
+The game supplies this synchronous composition service (not client data):
+
+- `world.fresh()`: ServerHost constructor options, with existing live authorities,
+  authored wish validation, applyWish, snapshotRecords and visibility policy.
+- `world.savegame`, `world.services`, `world.compose(restored)`: the existing
+  ServerHost.restore options. compose must rebuild ALL callbacks, adapters and
+  SaveGame references around the fresh restored graph, not retain old services.
+- `world.entityForCharacter(metadata, host)`: return an existing entity identity,
+  creating the game-authored entity if necessary. The game owns the correspondence
+  between private character metadata and public entity identity, and MUST remember
+  it through existing world authorities. This server does not invent a payload
+  system, stat schema, character slice or second mapping authority. The minimal
+  integration fixture demonstrates an authored population kind correspondence.
+
+At startup a missing world save calls fresh(); otherwise the wire calls
+`ServerHost.restore(save, world)` once. Login NEVER replaces the world. Hand-editable
+`server/sql/wire.sql` defines singleton `world_save(singleton,data)`; the data is
+one complete opaque SaveGame object, lossless-JSON checked and replaced in one
+SQLite statement. It is not a 26th authority or a versioned save envelope.
+
+An explicit play save, explicit unbind/logout with a binding, and graceful close
+save the WHOLE live world. close rejects new requests/upgrades, closes sockets,
+waits for HTTP requests, drains the accepted wish batch once via tick(0), stops
+the host and saves. Abrupt termination/crash loses changes since the last save;
+there is no periodic world autosave or crash-recovery guarantee. Expired sessions
+release their bindings without saving: the shared world continues running.
+
+Online metadata creation does not synthesize a character_saves blob. The wire
+never reads or writes that slot, even if trusted embedding previously populated
+it for solo/co-op. It is NOT online truth, nor an automatic export. The existing
+embedding per-character SaveGame API remains available with its original meaning.
+
+### JSON endpoint surface
+
+All ordinary responses are JSON, no-store; errors use `{error}`. Mutating routes
+that accept data require an application/json object, limited to 16 KiB. Credentials,
+SQL errors and stack traces are never logged or returned by this layer.
+
+| Method | Path | Input / result |
+| --- | --- | --- |
+| POST | /register | {username,password}; creates PLAYER only; 201 public account |
+| POST | /login | {username,password}; 200 {token,expiresAt,account,kind:'player'} |
+| GET | /session | Bearer; public account, kind, creation/expiry time, bound characterId |
+| POST | /logout | Bearer; saves if bound, closes binding, revokes token |
+| GET | /characters | Player Bearer; own metadata only |
+| POST | /characters | Player Bearer; {name}; 201 own metadata |
+| GET | /characters/:id | Player Bearer; owned metadata, otherwise 404 |
+| DELETE | /characters/:id | Player Bearer; delete own metadata; 409 while bound |
+| POST | /play/bind | Player Bearer; {characterId}; reserves own character and returns entity, /play path |
+| GET upgrade | /play | RFC 6455 with same Authorization: Bearer header; existing host replication/wishes |
+| POST | /play/save | Bound player Bearer; whole-world checkpoint, {ok:true} |
+| POST | /play/unbind | Player Bearer; save whole world if bound, close socket and release binding |
+| POST | /admin/login | {username,password}; separate admin token, or 503 if bootstrap unavailable |
+| GET | /admin/session | Admin Bearer only; minimal authenticated admin identity |
+| POST | /admin/logout | Admin Bearer; revoke admin session |
+
+No admin registration or administrative powers are exposed. Missing/foreign
+characters are indistinguishable (404); an account ID in a client body never
+selects ownership. Character cap 3, global canonical-name uniqueness and the
+independent username namespace are inherited unchanged from the character service
+and SQL constraints. Registration failures are generic 400; bad credentials and
+missing/unknown/expired tokens are generic 401; wrong account population is 403;
+conflicting bindings/character creation are 409. Unexpected exceptions become
+500 Request failed, without their internals.
+
+### Session and binding mechanics
+
+Tokens are 32 crypto.randomBytes bytes (43 base64url characters), returned only
+by successful login. Only SHA-256 digests are stored, indexed by digest and
+verified with timingSafeEqual. Entries hold account ID, population, createdAt and
+expiresAt, in process memory, never in SQLite or a framework save. Default absolute
+lifetime is 12 hours, no sliding refresh; `sessionLifetimeMs` is configurable.
+There is one shared bound of 4,096 concurrent credentials by default
+(`maxSessions` configurable), and an unref'ed one-second expiry sweep. HTTP and
+upgrade authorization check expiry immediately; an already-open expired socket
+is destroyed by the next sweep (up to about one second). Logout/restart revoke
+credentials. No token recovery, persistent session store or refresh endpoint.
+
+Bind checks account ownership and refuses a second credential binding that
+character/entity. A successful bind is a reservation; /play upgrades perform the
+actual existing `ServerHost.attach(...,{identify})` join. identify trusts ONLY
+the Bearer-derived account and server-side binding, not query strings. A raw
+socket drop leaves the reservation available to that same credential to reconnect.
+Explicit unbind/logout or token expiry frees it. Host session IDs are stable per
+entity, so a new authenticated credential reuses SessionManager's existing
+disconnected entity reservation rather than fighting its lifetime invariant.
+No framework session or multiplayer protocol contract is modified.
+
+### Structurally separate admin population
+
+The first interactive launch, while no admin exists, prompts for a username and
+password in the operator console. Password entry uses raw input with no echo,
+restores terminal mode on completion/cancellation, and reuses the account service's
+scrypt credential handling through an adapter that can access ONLY
+`admin_accounts`. A distinct singleton SQL table/namespace and population-checked
+sessions prevent a player account/token from becoming an admin; this is NOT a role
+column. Equal spellings can exist in the two independent username namespaces,
+with unrelated identities and credentials. Admin IDs cannot own characters.
+
+There is no public bootstrap/registration endpoint, seed-password fallback or
+environment-secret fallback. If no admin exists and the console is noninteractive,
+the PLAYER listener can start but the admin face stays closed: adminAvailable=false,
+adminUnavailableReason explains that interactive first launch is required, and
+/admin/login returns 503. Interactive launch can then create the first admin.
+Once present, bootstrap never prompts again. SQL also forbids a second admin,
+including concurrent bootstrap attempts. Additional admins/users via an admin
+panel are a LATER build: no additional-admin creation ships here. Public PLAYER
+self-registration remains available. No admin powers or panel were added.
+
+### Honest operational caps and executing proofs
+
+This is a single-process, single-world composition seam, not a shipped game or
+public production deployment. No TLS, rate limiting, password reset, account
+verification, CORS policy, origin allowlist, reverse-proxy configuration or
+browser sign-in client is supplied. Native browser WebSocket cannot set a Bearer
+header; a browser-compatible credential transport remains future work. A client
+that can send the Authorization header can use the existing wire now; never put
+Bearer tokens in a URL. Loopback is the default. Do not expose this directly to
+an untrusted network without deployment protections. Scrypt login work and world
+composition are not a denial-of-service protection. No multi-process binding
+coordination or live shared database writers are supported.
+
+The embedding owns ticks, gameplay policies, entity creation/mapping and entity
+retirement. Deleting metadata does NOT retire a world entity automatically; games
+must author cleanup, and may retain an orphan entity. Game composition must not
+return a missing or wrong entity; host join still checks existence. No online
+per-character restore/import, world projection or automatic migration is invented.
+Only the minimal fixture is exercised end to end here; no real game, load test,
+30–40 concurrent-player stress test, terminal automation/security audit or
+production shutdown-under-failure guarantee is claimed.
+
+`npm --prefix server test` includes `server/tests/http.test.js`: real ephemeral
+loopback fetch tests cover authentication, generic failures, expiry, character
+CRUD/cap/uniqueness/isolation, real Bearer WebSocket upgrades, two sessions viewing
+one world, mutation through ServerHost, explicit save/unbind/rebind/restart deep
+equality, double-bind refusal, shutdown drain, admin bootstrap/login/separation,
+noninteractive refusal and bounded JSON parsing. Existing framework tests retain
+the census and dependency fence. Node 24.x stays pinned; no LICENSE was added.
