@@ -96,22 +96,22 @@ test('server accounts: salted scrypt encodings and no plaintext in records or DB
 test('server ledger: CRUD is detached, parameter-bound and survives reopen', t => {
   const f = fixture(t), id = "id'; DELETE FROM accounts; --";
   const value = { nested: [1] };
-  assert.deepEqual(f.ledger.create('character', id, value), value);
+  assert.deepEqual(f.ledger.create('fixture', id, value), value);
   value.nested.push(2);
-  assert.deepEqual(f.ledger.get('character', id), { nested: [1] });
-  const read = f.ledger.get('character', id); read.nested.push(9);
-  assert.deepEqual(f.ledger.update('character', id, { level: 2 }), { level: 2 });
-  assert.deepEqual(f.reopen().get('character', id), { level: 2 });
-  assert.equal(f.ledger.update('character', 'missing', {}), null);
-  assert.equal(f.ledger.delete('character', id), true);
-  assert.equal(f.ledger.get('character', id), null);
+  assert.deepEqual(f.ledger.get('fixture', id), { nested: [1] });
+  const read = f.ledger.get('fixture', id); read.nested.push(9);
+  assert.deepEqual(f.ledger.update('fixture', id, { level: 2 }), { level: 2 });
+  assert.deepEqual(f.reopen().get('fixture', id), { level: 2 });
+  assert.equal(f.ledger.update('fixture', 'missing', {}), null);
+  assert.equal(f.ledger.delete('fixture', id), true);
+  assert.equal(f.ledger.get('fixture', id), null);
 });
 test('server ledger: transactions commit together and roll back together', t => {
   const { ledger } = fixture(t);
-  ledger.transaction(tx => { tx.create('character', 'a', {}); tx.create('character', 'b', {}); });
-  assert.throws(() => ledger.transaction(tx => { tx.delete('character', 'a'); tx.update('character', 'b', { changed: true }); throw new Error('rollback'); }), /rollback/);
-  assert.deepEqual(ledger.get('character', 'a'), {});
-  assert.deepEqual(ledger.get('character', 'b'), {});
+  ledger.transaction(tx => { tx.create('fixture', 'a', {}); tx.create('fixture', 'b', {}); });
+  assert.throws(() => ledger.transaction(tx => { tx.delete('fixture', 'a'); tx.update('fixture', 'b', { changed: true }); throw new Error('rollback'); }), /rollback/);
+  assert.deepEqual(ledger.get('fixture', 'a'), {});
+  assert.deepEqual(ledger.get('fixture', 'b'), {});
 });
 test('server ledger: async and nested transactions cannot silently commit', t => {
   const { ledger } = fixture(t);
@@ -124,9 +124,9 @@ test('server ledger: async and nested transactions cannot silently commit', t =>
 test('server ledger: interface validation and closed lifecycle fail clearly', t => {
   assert.throws(() => assertLedger({}), /Private ledger requires/);
   const { ledger } = fixture(t); assert.equal(assertLedger(ledger), ledger);
-  for (const key of ['', null, 1]) assert.throws(() => ledger.get('character', key), TypeError);
+  for (const key of ['', null, 1]) assert.throws(() => ledger.get('fixture', key), TypeError);
   ledger.close(); ledger.close();
-  assert.throws(() => ledger.get('character', 'a'), /closed/);
+  assert.throws(() => ledger.get('fixture', 'a'), /closed/);
 });
 test('server canon isolation: no writable path, raw handle or canon capability escapes', t => {
   const f = fixture(t), before = canon.get('talent-points', 'default');
@@ -135,7 +135,7 @@ test('server canon isolation: no writable path, raw handle or canon capability e
   assert.throws(() => f.ledger.create('canon', 'default', {}), /read-only/);
   assert.throws(() => { canon.get('talent-points', 'default').default = 99; }, TypeError);
   assert.equal(canon.create, undefined); assert.equal(canon.update, undefined);
-  f.ledger.create('character', 'one', { level: 1 });
+  f.ledger.create('fixture', 'one', { level: 1 });
   assert.deepEqual(canon.get('talent-points', 'default'), before);
 });
 test('server canon isolation: symlink and hardlink targets cannot become writable databases', t => {
@@ -166,7 +166,7 @@ test('server fence: every core/browser source is unable to import the private se
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   const server = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const value of [pkg, server]) { assert.deepEqual(value.dependencies ?? {}, {}); assert.deepEqual(value.devDependencies ?? {}, {}); }
-  for (const file of ['ledger.js', 'sqlite-ledger.js', 'accounts.js', 'index.js']) assert.doesNotMatch(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), /vendor\/sqlite|sql-wasm|from ['"]\.\.\/src/);
+  for (const file of ['ledger.js', 'sqlite-ledger.js', 'accounts.js', 'characters.js', 'index.js']) assert.doesNotMatch(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), /vendor\/sqlite|sql-wasm|from ['"]\.\.\/src/);
 });
 test('server startup: composition creates services without host or transport wiring', t => {
   const filename = 'startup-' + randomUUID() + '.sqlite';
