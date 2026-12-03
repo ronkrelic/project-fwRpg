@@ -74,7 +74,7 @@ export function characterWorld() {
   registerEncounter(registry, { key: 'fight', name: 'Fight', initiativeStat: 'initiative', sides: ['party', 'enemy'] });
   const stats = new StatBlock({ registry, events, ids: new SerialIdGenerator('stat'), keys: ['power', 'hpMax', 'initiative', 'heritage'] });
   const character = new CharacterSystem({ races: registry, classes: registry, stats, events });
-  character.create({ name: populate ? 'Hero' : 'Receiver', race: populate ? 'elf' : 'human', class: populate ? 'warrior' : 'commoner' });
+  character.create({ name: 'Hero', race: 'elf', class: 'warrior' });
   const enemy = new StatBlock({ registry, events, ids: new SerialIdGenerator('enemy'), keys: ['power', 'hpMax', 'initiative'] });
   const items = new InventoryLedger({ registry, events, ids: new SerialIdGenerator('item') });
   const equipment = new EquipmentLoadout({ registry, items: registry, ledger: items, stats, events, slots: ['hand'] });
