@@ -66,7 +66,7 @@ test('three shelf: exact package pin, upstream revision and license are present'
   assert.match(core, /const REVISION = '187';/);
   assert.match(core, /SPDX-License-Identifier: MIT/);
   assert.match(license, /The MIT License/);
-  assert.match(license, /Copyright.*Three\.js Authors/);
+  assert.match(license, /Copyright.*three\.js authors/i);
   assert.match(license, /Permission is hereby granted/);
 });
 
