@@ -162,7 +162,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           const kind = path === '/admin/admins' ? 'admin' : 'player';
           const created = kind === 'admin'
             ? await admins.register(data.username, data.password, account.id, () => authenticate(req, 'admin'))
-            : await server.accounts.register(data.username, data.password);
+            : await server.accounts.register(data.username, data.password, () => authenticate(req, 'admin'));
           return reply(201, { account: created, kind });
         } catch { throw fail(400, 'Account creation failed'); }
       }
