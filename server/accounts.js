@@ -21,12 +21,14 @@ export function createAccounts(ledger, { now = () => new Date().toISOString(), i
   if (typeof ledger.findAccount !== 'function') throw new TypeError('Account index required');
   return Object.freeze({
     /** Hash before the atomic insert; SQLite uniqueness is the race arbiter. */
-    async register(username, password) {
+    async register(username, password, authorize = () => {}) {
       const name = normalize(username);
       if (!validPassword(password)) throw new TypeError('Password must be 8-1024 UTF-8 bytes');
       const salt = randomBytes(16).toString('hex');
       const hash = (await derive(password, salt, 64, options)).toString('hex');
       const row = { id: id(), username: name, created_at: now(), credential_salt: salt, credential_hash: hash };
+      // Trusted wire guard runs after asynchronous hashing, before any write.
+      authorize();
       return publicAccount(ledger.transaction(tx => tx.create('account', row.id, row)));
     },
     /** Unknown users still pay the same scrypt work; errors never reveal existence. */
