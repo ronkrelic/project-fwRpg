@@ -860,3 +860,96 @@ Neither selection, perception, prompts nor effect history enters those saves.
 Only the ordinary population and mind cursor persist: no interaction-owned
 truth, snapshot, manifest entry or new production module is needed.
 This remains 33 systems and twenty-five default saved authorities.
+
+## Private server leg and accounts
+
+The online application now has its own [server/](server/) package boundary and
+package.json. Both packages remain dependency-free. Accounts are **online-only
+private server truth**, not canon and not a framework system or saved authority.
+The census remains **33 systems / 25 saved authorities**. No rendering or save
+format changed, and ServerHost login integration is deliberately not started.
+
+### Engine and runtime
+
+CI previously selected floating `lts/*`, with no root Node version file. CI now
+pins the Node **24.x** line, matching server/package.json (>=24 <25), and prints
+`node --version`. Its built-in `node:sqlite` DatabaseSync supports the needed
+prepared statements and transactions without an npm dependency. No version bump
+was required for capability; the floating selection was made reproducible by
+major. The framework package gains no dependencies. The existing sql.js exception
+remains confined to the canon reader and is never imported by this server leg.
+
+Version evidence: the [Node 24 SQLite documentation](https://nodejs.org/docs/latest-v24.x/api/sqlite.html)
+records node:sqlite added in 22.5.0, unflagged in 22.13.0/23.4.0, and release
+candidate since 24.15.0. **The Node 24 documentation labels it stability 1.2
+(release candidate), not stable**; using the built-in engine does not imply a
+stronger stability guarantee. No better-sqlite3 dependency is needed.
+
+### SQL-authored private database and writable ledger face
+
+[server/sql/accounts.sql](server/sql/accounts.sql) is the hand-editable schema:
+`accounts(id, username, created_at, credential_salt, credential_hash)` and
+`private_records(kind, id, data)`. There are no seeded accounts. The latter is a
+private-record persistence primitive for later character/ledger composition, not
+a new character authority or a replacement for existing gameplay ledgers.
+
+Calling `openServer()` from server/index.js starts the headless services and
+creates server/data/private.sqlite if needed; it returns `{ accounts, ledger,
+close }`. All server/data runtime files are ignored by Git. SQLite files never
+belong in canon/ or source control. The application owns shutdown and backups.
+Directories are created mode 0700 and database files restricted to 0600 on POSIX.
+
+[server/ledger.js](server/ledger.js) defines the ES-module persistence contract:
+`create(kind,id,value)`, `get(kind,id)`, `update(kind,id,value)`,
+`delete(kind,id)` and `transaction(write)`. Reads/writes return detached JSON;
+missing get/update return null; delete returns a boolean. A transaction receives
+the ledger synchronously, commits together or rolls back on throw. Async and
+nested transactions are refused. The adapter also provides its private username
+index and close lifecycle. Only trusted server composition code receives this
+write capability; no SQL execution, database handle or ATTACH escapes it.
+
+The adapter confines filenames to server/data/*.sqlite, rejects path/URI,
+symlink and hardlink targets, and rejects reserved canon record kinds. It never
+opens or writes public canon. The read-only src/storage seam remains unchanged
+for solo, co-op and online. A dependency-fence test scans **all src/**, including
+systems and browser-path modules, to prevent imports of the private leg or native
+SQLite. The server never imports sql.js or core source. This is a code capability
+boundary, not a sandbox against malicious same-user filesystem races or code.
+
+### Accounts API
+
+`createAccounts(ledger, { now, id } = {})` exposes:
+
+- `await register(username, password)`: durable stable UUID and ISO timestamp;
+  duplicate usernames fail clearly, enforced by SQLite UNIQUE even under races.
+- `await authenticate(username, password)`: verify salted scrypt credentials;
+  wrong passwords, absent users and invalid credential inputs share the exact
+  failure `Invalid username or password`. Unknown users also perform scrypt.
+- `getById(id)` and `getByUsername(username)`: identity or null.
+- `delete(id)`: durable deletion, returning whether an account existed.
+
+Usernames are 3-32 ASCII letters/digits/underscores, stored lowercase; case
+variants identify the same account. No trimming or Unicode folding is hidden.
+Passwords are 8-1024 UTF-8 bytes, never normalized. Node crypto scrypt uses
+N=16384, r=8, p=1, a random 16-byte per-account salt, and a 64-byte derived key.
+Salt/hash are lowercase hex (32/128 characters), with timingSafeEqual comparison.
+Public results contain only `id`, `username`, `createdAt`; credentials are
+neither returned nor logged. The private ledger itself is privileged and can
+read stored hashes for authentication; it must never be exposed as a public API.
+
+### Executable proofs and honest limits
+
+CI separately runs `node --test --test-reporter=tap tests/*.test.js` for the
+framework and `npm --prefix server test` for the server. Named server tests
+exercise registration, case/racing duplicates, successful/failed login, missing
+users, durable reopen/deletion, salt/hash formats, no plaintext in stored records
+or the database file, CRUD, transaction rollback, closed state, path/link/canon
+isolation, startup, dependency fences and zero dependencies.
+
+No network, HTTP, sockets, sessions, browser involvement or ServerHost online
+login flow ships here. No character service, password reset/change, email,
+rate limiter, MFA, authorization policy, migration runner, encryption-at-rest or
+production deployment/backup automation is claimed. SQLite and scrypt calls
+serve a headless single-process composition; transaction callbacks must be
+synchronous trusted code. General private-record values must be JSON-serializable.
+Future credential parameter changes require explicit schema/migration design.
