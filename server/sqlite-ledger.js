@@ -5,7 +5,7 @@
  * @module server/sqlite-ledger
  */
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, realpathSync, lstatSync, existsSync, readFileSync, chmodSync } from 'node:fs';
+import { mkdirSync, realpathSync, lstatSync, readFileSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { assertLedger } from './ledger.js';
@@ -22,8 +22,8 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   // Reject symlinked directories/files and hard links before opening writable state.
   if (realpathSync(directory) !== directory) throw new Error('Private directory must not be a symlink');
   const path = join(directory, filename);
-  if (existsSync(path)) {
-    const stat = lstatSync(path);
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (stat) {
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('Unsafe private database file');
   }
   const db = new DatabaseSync(path);
@@ -56,7 +56,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Read detached values; no prepared statement can escape the adapter. */
     get(kind, id) {
-      ready(); key(kind); key(id);
+      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       if (kind === 'account') return result(db.prepare('SELECT * FROM accounts WHERE id=?').get(id));
       const row = db.prepare('SELECT data FROM private_records WHERE kind=? AND id=?').get(kind, id);
       return row ? JSON.parse(row.data) : null;
@@ -73,7 +73,7 @@ export function openPrivateLedger(filename = 'private.sqlite') {
     },
     /** Delete is idempotent and reports whether an identity existed. */
     delete(kind, id) {
-      ready(); key(kind); key(id);
+      ready(); key(kind); key(id); if (/^canon(?:$|[_/.-])/.test(kind)) throw new Error('Canon is read-only');
       return (kind === 'account' ? db.prepare('DELETE FROM accounts WHERE id=?').run(id) : db.prepare('DELETE FROM private_records WHERE kind=? AND id=?').run(kind, id)).changes > 0;
     },
     /** Username index lookup is private; it is not a public credential response. */
