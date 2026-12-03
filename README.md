@@ -1217,3 +1217,137 @@ one world, mutation through ServerHost, explicit save/unbind/rebind/restart deep
 equality, double-bind refusal, shutdown drain, admin bootstrap/login/separation,
 noninteractive refusal and bounded JSON parsing. Existing framework tests retain
 the census and dependency fence. Node 24.x stays pinned; no LICENSE was added.
+
+## Website admin panel: founder-led account management
+
+This build extends (and supersedes the earlier milestone's statements that no
+admin powers, CORS policy or browser panel ship). It adds no framework system or
+saved authority: **33 systems / 25 saved authorities** remain unchanged. Player
+and admin accounts remain structurally separate populations with unrelated
+credentials, even when usernames have the same spelling. Admins own no characters.
+No framework save envelope, save-format versioning, dependency or LICENSE is added.
+
+### One permanent founder, not a player role
+
+The admin created by the protected interactive first-launch bootstrap is the
+**founder**, forever the sole admin allowed to create further admin accounts.
+The existing unique bootstrap marker is retained as the nullable UNIQUE
+admin_accounts.singleton column: the founder has 1; every subsequent admin has
+NULL. SQL refuses a second bootstrap founder, forbids changing the marker, and
+forbids deleting the founder. Additional-admin insertion itself requires the
+authenticated founder ID to match the marker in SQL. Client fields such as
+isFounder, singleton or kind cannot grant this power. The marker is a distinction
+inside the admin population, never a role on a player account.
+
+Existing single-admin private databases are transactionally upgraded in place,
+preserving the original admin identity and scrypt credential. Bootstrap still
+never prompts again once an admin exists. A noninteractive launch without one
+still leaves admin login unavailable (503); there is no public admin-registration
+or bootstrap endpoint. Ordinary admins can read both account lists and create
+players, but POST /admin/admins returns **403 Founder required** for them.
+
+### Endpoint surface and mechanical choices
+
+All three new endpoints require a live **admin Bearer** session. Missing/expired
+credentials are refused; player tokens are refused with 403, and admin tokens
+still cannot use player sessions, characters or play routes. Reads and mutations
+are no-store JSON. Bodies retain the shared 16 KiB application/json-object limit.
+Body streaming and asynchronous password hashing cannot extend a revoked session.
+
+| Method | Path | Input / result |
+| --- | --- | --- |
+| GET | /admin/accounts | {players:[{username,createdAt,characterCount}],admins:[{username,createdAt}]}; sorted by username |
+| POST | /admin/accounts | {username,password}; any authenticated admin creates a player; 201 {account,kind:'player'} |
+| POST | /admin/admins | {username,password}; founder only creates an ordinary admin; 201 {account,kind:'admin'} |
+
+Creation returns public identity only (id, normalized username, creation time),
+never salt, hash or password. The admin **supplies** a password; the server does
+not generate or reveal one. Usernames retain 3–32 ASCII letters, digits or
+underscores, normalized lowercase; passwords retain 8–1024 UTF-8 bytes. Duplicate
+and invalid creation share 400 Account creation failed; unexpected errors are
+500 Request failed. No credential material or raw SQL errors are logged.
+Lists expose **character counts only**, not names, saves or credential columns.
+
+Existing POST /admin/login, GET /admin/session and POST /admin/logout are reused.
+Admin login/session public account identities additionally contain the
+server-derived isFounder boolean. This is display information, not client
+authorization. There are no new world operations.
+
+**Registration fork: the owner chose to keep open player self-registration.**
+POST /register remains exactly as built and tested; the panel is an additional
+account-creation path, not the only door.
+
+### Explicit origin allowlist, closed by default
+
+The operator adds the website's **origin**, not its repository path, to the
+trusted composition option:
+
+    const wire = await openHttpServer(server, {
+      world,
+      // Other existing bind/session options are unchanged.
+      allowedOrigins: ['https://ronkrelic.github.io']
+    });
+
+The default is allowedOrigins: []: every request carrying an Origin header
+is refused unless that exact serialized HTTP(S) origin is configured. Wildcards,
+opaque null, paths, trailing slashes and URL credentials are invalid config;
+origins are never reflected arbitrarily. Requests without Origin (e.g. trusted
+non-browser clients) retain the existing Bearer contract. CORS is not a replacement
+for authentication and does not stop a non-browser client forging a header.
+The same origin gate covers WebSocket upgrade identification.
+
+Allowed preflight OPTIONS requests return 204 with the exact
+Access-Control-Allow-Origin, allowed methods GET/POST/DELETE and allowed headers
+Authorization/Content-Type. Other preflight methods/headers are refused. Responses
+vary by Origin (preflights also vary by requested method/headers); allowlisted
+origins can read API errors too. The panel uses credentials: 'omit', not cookies:
+Bearer headers do not need Access-Control-Allow-Credentials, so **no ACAC header**
+is enabled. No wildcard ACAO and no cookie authentication are added.
+
+### Static page, live server truth
+
+The GitHub Pages /project-fwRpg/admin/ page replaces only the admin placeholder.
+All other website pages, including /play, stay unchanged. Static HTML/CSS/JS uses
+the existing dark/amber language, native labeled controls and live status text;
+there is no framework, build step, remote asset, analytics or automatic API request.
+The only network calls are to the server origin explicitly entered for login.
+
+The page itself is **public static content**. An unauthenticated visitor sees
+only the login interface and explanatory text, never account data or working
+admin controls. Every truth and authorization check lives in the HTTP server.
+The panel offers login, session/expiry display, logout, safe account lists,
+create-player, and a create-admin form shown only for the founder's server-derived
+session. Ordinary admins see a plain explanation instead. Hiding a form is not
+a security boundary; the API and SQL independently enforce the founder rule.
+
+Tokens stay **in tab memory only** (no localStorage/sessionStorage). Reloading
+forgets the token but does not revoke it on the server. Logout attempts server
+revocation and always clears local state; on a network failure the page says that
+server logout is unconfirmed and that the token may remain valid until expiry.
+Default server lifetime remains 12 hours in process memory. Entered passwords are
+cleared from controls after use, never saved by the panel or returned by the API;
+share the supplied password securely outside this panel. Generic failures do not
+echo raw server error text. Server text is rendered as text, not injected HTML.
+
+### Honest caps and executing proofs
+
+- Plain node:http and loopback remain the server defaults: **no TLS** is added.
+  A remote API needs operator-provided HTTPS/reverse-proxy protection for this
+  HTTPS website; browsers normally block remote HTTP mixed content. Local/private
+  network permission and reachability are browser/deployment concerns, not a
+  guarantee made by this panel. No API hosting, certificate or proxy is deployed.
+- No deletes, bans, password resets/recovery, world controls, pagination, audit
+  trail, rate limiter or production deployment/security audit ships here.
+  Unbounded account lists and scrypt work still need deployment protections.
+- Existing single-process session, world and native-browser WebSocket credential
+  limitations above remain. The admin panel uses HTTP fetch only, not a new play
+  client. /play stays the same placeholder. No rendering era is introduced.
+- Real loopback tests exercise each new route, safe list scoping, supplied
+  credentials, both populations, founder-only minting, client-flag refusal,
+  generic errors, JSON limits, revocation and CORS/default closure. SQLite tests
+  execute legacy migration and immutable/permanent-founder guards. The actual
+  inline panel script also executes against DOM/transport doubles for login,
+  founder/nonfounder UI, Bearer wiring, safe text, generic failures and logout.
+  These UI doubles are not a claim that an owner's deployed server was exercised.
+  Existing framework census and dependency fencing tests remain unchanged;
+  CI stays on Node 24.x and raw runner output is the execution evidence.
