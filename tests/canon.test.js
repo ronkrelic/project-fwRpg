@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import initSqlJs from '../vendor/sqlite/sql-wasm.mjs';
 import wasmBase64 from '../vendor/sqlite/wasm-base64.mjs';
@@ -166,3 +166,27 @@ test('canon: independent loads and explicit close do not mutate the shared canon
   assert.deepEqual(canon.get('talent-points', 'default'), { default: 1 });
 });
 
+/** The dependency exception must not spread into systems or transport code. */
+test('canon fence: only the storage adapter imports vendor and the package has no dependencies', async () => {
+  const engineImporters = [];
+  async function visit(directory, prefix = '') {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = prefix + entry.name;
+      if (entry.isDirectory()) await visit(new URL(entry.name + '/', directory), path + '/');
+      else if (entry.name.endsWith('.js')) {
+        const source = await readFile(new URL(entry.name, directory), 'utf8');
+        if (/from\s+['"][^'"]*vendor\//.test(source)) engineImporters.push(path);
+      }
+    }
+  }
+  await visit(new URL('../src/', import.meta.url));
+  assert.deepEqual(engineImporters, ['storage/canon.js']);
+  const loader = await readFile(new URL('../src/storage/default-canon.js', import.meta.url), 'utf8');
+  assert.match(loader, /new URL\('\.\.\/\.\.\/canon\/' \+ name, import.meta.url\)/);
+  assert.doesNotMatch(loader, /https?:\/\//);
+  assert.doesNotMatch(loader, /\b(?:window|document)\s*\./);
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.deepEqual(pkg.dependencies ?? {}, {});
+  assert.deepEqual(pkg.devDependencies ?? {}, {});
+  assert.deepEqual(await readdir(new URL('../vendor/', import.meta.url)), ['sqlite']);
+});

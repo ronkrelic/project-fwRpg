@@ -1,4 +1,3 @@
-
 /**
  * Three real host constructors share authored canon, not mutable world truth.
  * No transport, game rendering or new saved authority is needed for these proofs.
@@ -16,7 +15,7 @@ function services() {
   return {
     events: { subscribe: () => () => {} },
     savegame: { save: () => ({ version: 1, authorities: ['existing-only'] }) },
-    clock: { advance() {} }, applyWish() {},
+    clock: { now: () => 0, advance() {} }, applyWish() {},
     entities: { exists: () => true }, validateWish: () => true,
     snapshotRecords: () => [], view: () => true,
     id: 'a', session: 'canon-proof', peers: ['a', 'b'], maxDisagreements: 1,
