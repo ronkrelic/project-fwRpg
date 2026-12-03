@@ -42,37 +42,52 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
   maxSessions = 4096 } = {}) {
   if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
   if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
+  let game;
+  try {
   const admins = await initializeAdmin(server.ledger, terminal);
   const saved = server.ledger.readWorldSave();
-  const game = saved === null ? new ServerHost(sync(world.fresh())) : ServerHost.restore(saved, world);
+  game = saved === null ? new ServerHost(sync(world.fresh())) : ServerHost.restore(saved, world);
   const sessions = new Map(), characters = new Map(), entities = new Map();
   let closing = false, closed, timer;
   const saveWorld = () => server.ledger.writeWorldSave(game.snapshot());
   /** Releasing credentials never removes entities or rolls the shared world back. */
   function release(entry) {
     const binding = entry.binding;
-    if (!binding) return;
+    if (!binding) return entry.releasing ?? Promise.resolve();
     entry.binding = null;
-    characters.delete(binding.characterId); entities.delete(binding.entity);
-    if (binding.socket) binding.socket.destroy();
+    const finish = () => {
+      // Keep both locks until the old socket's generation has really gone away.
+      if (characters.get(binding.characterId) === entry) characters.delete(binding.characterId);
+      if (entities.get(binding.entity) === entry) entities.delete(binding.entity);
+      entry.releasing = null;
+    };
+    const socket = binding.socket;
+    if (socket && !socket.closed) {
+      entry.releasing = new Promise(resolve => socket.once('close', () => { finish(); resolve(); }));
+      socket.destroy(); return entry.releasing;
+    }
+    finish(); return Promise.resolve();
   }
-  function revoke(entry) { release(entry); sessions.delete(entry.key); }
+  function revoke(entry) { sessions.delete(entry.key); return release(entry); }
   function sweep() {
     for (const entry of sessions.values()) if (now() >= entry.expiresAt) revoke(entry);
   }
   /** Hash-indexed lookup, then fixed-length timing-safe digest equality. */
   function authenticate(req, kind) {
+    if (closing) throw fail(503, 'Server closing');
     const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
     const hash = digest(match ? match[1] : 'invalid');
     const entry = sessions.get(hash.toString('hex'));
     if (!entry || !timingSafeEqual(hash, entry.hash)) throw fail(401, 'Authentication required');
     if (now() >= entry.expiresAt) { revoke(entry); throw fail(401, 'Authentication required'); }
+    if (entry.releasing) throw fail(409, 'Session transition in progress');
     const account = entry.kind === 'admin' ? admins?.getById(entry.accountId) : server.accounts.getById(entry.accountId);
     if (!account) { revoke(entry); throw fail(401, 'Authentication required'); }
     if (entry.kind !== kind) throw fail(403, 'Wrong account population');
     return { entry, account };
   }
   function mint(account, kind) {
+    if (closing) throw fail(503, 'Server closing');
     sweep();
     if (sessions.size >= maxSessions) throw fail(503, 'Session capacity reached');
     const token = randomBytes(32).toString('base64url'), hash = digest(token), createdAt = now();
@@ -82,11 +97,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
     return { token, expiresAt: entry.expiresAt, account, kind };
   }
   /** Explicit unbind waits for the old socket to close before permitting rejoin. */
-  async function unbind(entry) {
-    const socket = entry.binding?.socket;
-    const done = socket && !socket.destroyed ? new Promise(resolve => socket.once('close', resolve)) : Promise.resolve();
-    release(entry); await done;
-  }
+  async function unbind(entry) { await release(entry); }
   const listener = createServer(async (req, res) => {
     const reply = (status, value) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -116,13 +127,15 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
       });
       if (method === 'POST' && (path === '/logout' || path === '/admin/logout')) {
         if (entry.binding) saveWorld();
-        await unbind(entry); revoke(entry); return reply(200, { ok: true });
+        sessions.delete(entry.key);
+        await unbind(entry); return reply(200, { ok: true });
       }
       if (admin) throw fail(404, 'Not found');
       if (path === '/characters') {
         if (method === 'GET') return reply(200, { characters: server.characters.list(account.id) });
         if (method === 'POST') {
           const data = await body(req);
+          authenticate(req, 'player'); // Body streaming must not extend a revoked credential.
           try { return reply(201, { character: server.characters.create(account.id, data.name) }); }
           catch { throw fail(409, 'Character creation refused'); }
         }
@@ -137,6 +150,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
       }
       if (method === 'POST' && path === '/play/bind') {
         const data = await body(req);
+        authenticate(req, 'player');
         if (typeof data.characterId !== 'string') throw fail(400, 'Character id required');
         const character = server.characters.getById(account.id, data.characterId);
         if (!character) throw fail(404, 'Character not found');
@@ -186,12 +200,20 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
       closing = true; clearInterval(timer);
       closed = (async () => {
         const stopped = new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
-        for (const entry of sessions.values()) release(entry);
+        await Promise.all([...sessions.values()].map(release));
         await stopped;
-        try { game.tick(0); game.stop(); saveWorld(); }
+        try {
+          try { game.tick(0); } finally { game.stop(); }
+          saveWorld();
+        }
         finally { sessions.clear(); server.close(); }
       })();
       return closed;
     }
   });
+  } catch (error) {
+    // A failed startup never strands a writable database or host subscription.
+    try { game?.stop(); } finally { server.close(); }
+    throw error;
+  }
 }
