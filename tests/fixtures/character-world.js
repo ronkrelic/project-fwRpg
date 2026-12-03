@@ -75,7 +75,6 @@ export function characterWorld() {
   const stats = new StatBlock({ registry, events, ids: new SerialIdGenerator('stat'), keys: ['power', 'hpMax', 'initiative', 'heritage'] });
   const character = new CharacterSystem({ races: registry, classes: registry, stats, events });
   character.create({ name: 'Hero', race: 'elf', class: 'warrior' });
-  const enemy = new StatBlock({ registry, events, ids: new SerialIdGenerator('enemy'), keys: ['power', 'hpMax', 'initiative'] });
   const items = new InventoryLedger({ registry, events, ids: new SerialIdGenerator('item') });
   const equipment = new EquipmentLoadout({ registry, items: registry, ledger: items, stats, events, slots: ['hand'] });
   const leveling = new LevelState({ registry, stats, events, curve: 'growth' });
@@ -87,9 +86,9 @@ export function characterWorld() {
   const learned = new LearnedSystem({ character, registry, stats, leveling, talents, events });
   talents.bindLearned(learned);
   const targets = r => new Map([['hero', r.stats]]);
-  const pools = new PoolSystem({ registry, targets: targets({ stats, enemy }), clock, events });
+  const pools = new PoolSystem({ registry, targets: targets({ stats }), clock, events });
   pools.open('hero', 'hp');
-  const abilities = new AbilitySystem({ effects: registry, abilities: registry, targets: targets({ stats, enemy }),
+  const abilities = new AbilitySystem({ effects: registry, abilities: registry, targets: targets({ stats }),
     self: 'hero', clock, events, ids: new SerialIdGenerator('effect'), pools });
   const quests = new QuestLog({ registry, events, ledger: items, items: registry, leveling });
   const dialogue = new DialogueRunner({ registry, events, stats, ledger: items, leveling, quests });
@@ -137,7 +136,7 @@ export function characterWorld() {
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
     character: { races: registry, classes: registry },
-    gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry }, enemy: { registry },
+    gathering: { registry, clock }, learned: { registry }, factions: { registry }, talents: { registry }, items: { registry }, stats: { registry },
     equipment: { registry, items: registry }, leveling: { registry },
     pools: r => ({ registry, targets: targets(r), clock }),
     abilities: r => ({ effects: registry, abilities: registry, targets: targets(r), clock }),
