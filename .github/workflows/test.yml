@@ -19,4 +19,4 @@ jobs:
       - name: Framework tests
         run: node --test --test-reporter=tap tests/*.test.js
       - name: Private server tests
-        run: npm --prefix server test -- --test-reporter=tap
+        run: npm --prefix server test
