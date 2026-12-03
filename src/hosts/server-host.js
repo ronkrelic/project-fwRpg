@@ -5,6 +5,7 @@
  * No loop, timer, authentication scheme or durable authority is introduced.
  * @module hosts/server-host
  */
+import { canon as sharedCanon } from '../storage/default-canon.js';
 import { copyWish } from './contract.js';
 import { TickRunner, synchronous } from './tick-runner.js';
 import { SessionManager } from './sessions.js';
@@ -12,6 +13,8 @@ import { attachWebSocketServer, jsonTransport, encodeClose } from './transport/w
 
 /** Host contract plus explicit Node transport lifecycle. Callbacks are synchronous. */
 export class ServerHost {
+  /** Shared read-only authored canon; never saved, replicated or host-owned. */
+  get canon() { return sharedCanon; }
   #events; #savegame; #runner; #sessions; #validate;
   #busy = false; #stopped = false; #detach = null;
   #connections = new Map(); #off = [];

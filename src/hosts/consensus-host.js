@@ -6,6 +6,7 @@
  * @module hosts/consensus-host
  */
 import { copyData, freezeData } from '../core/data.js';
+import { canon as sharedCanon } from '../storage/default-canon.js';
 import { copyWish } from './contract.js';
 import { TickRunner, synchronous } from './tick-runner.js';
 
@@ -32,6 +33,8 @@ function roster(ids, minimum = 1) {
 
 /** Same host face, plus explicit bindings, diagnostics and membership approval. */
 export class ConsensusHost {
+  /** Shared read-only authored canon; never saved, replicated or host-owned. */
+  get canon() { return sharedCanon; }
   #id; #session; #roster; #limit; #restore; #world; #runner;
   #unavailable = new Set(); #future = new Map(); #links = new Map(); #subscriptions = new Set(); #inbox = new Map();
   #version = 0; #sequence = 0; #tick = 0; #phase = 'start'; #queue = [];

@@ -5,6 +5,8 @@ The game it will power is untitled; its working title is **PlaceHolder**.
 
 Designed and Made by Relic & Ember Studios
 
+We wake worlds.
+
 ## Principles
 
 - Complete all systems before building any rendering layer.
@@ -12,6 +14,88 @@ Designed and Made by Relic & Ember Studios
 - Keep one authoritative source per kind of state, following a single item ledger pattern. Item definitions identify stackable types; serial IDs identify unique instances. The ledger is implemented in `src/systems/items.js`.
 - Prove every system with automated tests.
 - Inject time and randomness into consuming systems; never read ambient time or randomness there.
+
+## Public canon and the storage seam
+
+The public canon is authored as **literal SQLite-dialect SQL** in [canon/](canon/),
+shared by solo, co-op and online play. These hand-editable files are the sole
+source of authored content, in the world-database tradition: the framework owns
+the shape of the world, not an invented game world. No test example is public
+canon. This is not a save format and creates **no system or saved authority**:
+the census stays **33 systems / 25 saved authorities**. Live state remains with
+its existing STAT/ledger authorities; no save manifest or serialized shape changes.
+
+[The storage seam](src/storage/canon.js) is a plain-JavaScript ES-module contract:
+`canon.get(kind, id)`, `canon.has(kind, id)`, `canon.ids(kind)` and `canon.kinds()`.
+Required missing content throws an error naming kind/id. Reads are parameter-bound,
+detached, deeply frozen JSON; identifiers are never SQL fragments.
+`canonRegistry(canon, kind)` supplies a read-only get/has view to systems that
+already consume registries. Systems never speak SQL. Existing registration and
+validation APIs remain available for isolated unit fixtures and game composition;
+they are not a second shipped public canon. The seam is an adapter, not another
+truth/state owner or saved-state store.
+
+[The production loader](src/storage/default-canon.js) loads the explicit
+[schema-first file list](src/storage/canon-files.js) once at module initialization.
+Node reads module-relative SQL using its built-in filesystem API; browsers fetch
+module-relative SQL from the same origin. WASM is embedded locally, so neither
+path downloads an engine. Initialization is asynchronous (top-level await), then
+gameplay reads stay synchronous. Serve the repository module/SQL paths with the
+proper MIME types; this does not deploy a playable browser client.
+
+LocalHost, ServerHost and ConsensusHost expose the same read-only `host.canon`
+reference, backed by the same loader. The submit/subscribe/tick/snapshot contract
+is unchanged. Hosts do not copy, save, replicate or close canon. Restore rebuilds
+live authorities as before; canon is authored input, not a save authority.
+A real server application/external database is a later build, in its own in-repo
+directory and package.json. No such application or rendering work is added here.
+
+### Canon layout and migration
+
+- `canon/schema.sql` defines a kind/id primary key and complete JSON-object
+  payload, preserving arbitrary existing fields, arrays, numbers and nulls.
+- `canon/factions.sql` preserves the five original rank thresholds/labels
+  (including the null lower-bound sentinel), initial standing and bounds from
+  `src/systems/factions.js`.
+- `canon/talents.sql` preserves the original one-point-per-level default
+  (including level one) from `src/systems/talents.js`.
+- `items.sql`, `mounts.sql`, `pets.sql`, `npcs.sql`, `skills.sql` and `abilities.sql`
+  are explicitly empty production domains, ready for authored inserts. No
+  production rows existed to migrate in these domains.
+
+The exported DEFAULT_RANKS and DEFAULT_POINTS_BY_LEVEL remain compatible frozen
+views, now read from SQL rather than duplicate literals. Faction initial/bounds
+also resolve through the seam. Framework policy constants (protocols, scheduler,
+save manifest) stay code, not world content. No standalone plain-data canon files
+existed to delete. Existing test-local definitions and behavioral assertions are
+untouched. To add content, hand-edit domain SQL and register new domain paths in
+the file list; do not generate a second JSON/JS catalog.
+
+### Fenced SQLite dependency exception
+
+The repo's **only third-party dependency** is vendored **sql.js 1.13.0 / SQLite
+WASM**, confined to [vendor/sqlite/](vendor/sqlite/NOTICE.md). It exists solely for
+in-memory loading and querying of canon SQL in Node and browsers. Only the storage
+adapter imports it; game systems and hosts may not import the engine or execute
+SQL. After trusted SQL loading/validation, the database is query-only and its
+handle is private. No persistence, OPFS, IndexedDB, runtime CDN, npm dependency,
+lockfile or other library is introduced. The zero-dependency rule remains in
+force everywhere outside this explicitly approved exception.
+
+The official SQLite WASM build was evaluated: it is browser-first, whereas sql.js
+explicitly documents Node and browser in-memory operation with the same API. That
+fits this build without worker/OPFS machinery. The exact pin, upstream hashes,
+base64 packaging of unmodified WASM, narrowly documented ES-module/no-DOM-loader
+adaptations and full upstream MIT notice are in the vendor notice. That third-party
+notice is not a framework license; no LICENSE file has been added.
+
+[Canon/engine tests](tests/canon.test.js) exercise real vendored WASM in Node,
+SQL loading, exact migrated values, source-named SQL failures, missing IDs,
+immutable reads and lifecycle. [Three-host proofs](tests/canon-hosts.test.js)
+construct each host and check the same canon without adding snapshot state.
+Browser runtime initialization/query-only was smoke-tested during packaging;
+full served-repository browser asset loading/deployment is not an automated
+browser integration proof yet. No rendering is needed to add that later proof.
 
 ## Networking era: the host boundary
 
@@ -68,7 +152,8 @@ ConsensusHost, and does not change the **33 systems / 25 saved authorities** cen
 
 The third build adds a hand-rolled [RFC 6455 WebSocket transport](src/hosts/transport/websocket.js)
 with [codec and real localhost socket proofs](tests/websocket.test.js). The whole
-repo preserves its zero-dependency law: package.json has no dependencies. This is
+transport preserves the zero-dependency law; the sole repo-wide exception is the
+vendored canon engine documented above. package.json has no dependencies. This is
 the first deliberately **Node-only, server-side** module; nothing browser-facing
 imports it. Browser clients use the platform's **native WebSocket**, never this
 Node connector. The fourth and fifth builds below supply the two network hosts.
@@ -337,7 +422,8 @@ Groups is the eighteenth saved authority added; hotbar made nineteen, slayer mad
 
 ## Run tests
 
-Use the latest Node LTS (Node 24 or newer). No installs or external dependencies are needed.
+Use the latest Node LTS (Node 24 or newer). No installs are needed; the sole
+third-party runtime is the already-vendored canon SQLite engine documented above.
 
 ```sh
 node --test

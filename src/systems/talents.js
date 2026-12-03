@@ -42,6 +42,7 @@
  * @module systems/talents
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
+import { canon } from '../storage/default-canon.js';
 import { StatBlock } from './stats.js';
 import { CharacterSystem } from './character.js';
 import { LevelState } from './leveling.js';
@@ -50,7 +51,7 @@ import { LevelState } from './leveling.js';
 const catalogs = new WeakMap();
 
 /** Default authored entitlement: one point at every reached level, including one. */
-export const DEFAULT_POINTS_BY_LEVEL = freezeData({ default: 1 });
+export const DEFAULT_POINTS_BY_LEVEL = canon.get('talent-points', 'default');
 
 /** Require exact plain-data fields; typos must fail before any state changes. */
 function fields(value, allowed, required = allowed) {

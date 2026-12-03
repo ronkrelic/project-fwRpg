@@ -39,16 +39,13 @@
  * @module systems/factions
  */
 import { assertKey, copyData, freezeData } from '../core/data.js';
+import { canon } from '../storage/default-canon.js';
 
 // Definition keys only: never character state, never shared between registries.
 const catalogs = new WeakMap();
 
 /** Default authored lower boundaries; null means negative infinity as plain JSON. */
-export const DEFAULT_RANKS = freezeData({ default: [
-  { min: null, label: 'hostile' }, { min: -50, label: 'wary' },
-  { min: 0, label: 'neutral' }, { min: 50, label: 'friendly' },
-  { min: 100, label: 'honored' }
-] });
+export const DEFAULT_RANKS = canon.get('faction-ranks', 'default');
 
 /** Require an ordinary record after copying; arrays/null are not key maps. */
 function record(value) {
@@ -127,7 +124,7 @@ export class FactionSystem {
    * @returns {FactionSystem} Fresh per-character state. @throws {Error} Invalid
    * services/config/definitions/keys or initial outside bounds; no external writes.
    */
-  constructor({ registry, events, ranks = DEFAULT_RANKS, initial = { default: 0 }, bounds = { default: {} }, keys = [] } = {}) {
+  constructor({ registry, events, ranks = DEFAULT_RANKS, initial = canon.get('faction-initial', 'default'), bounds = canon.get('faction-bounds', 'default'), keys = [] } = {}) {
     if (typeof registry?.get !== 'function' || typeof events?.publish !== 'function') throw new TypeError('Faction registry and events required');
     this.#registry = registry; this.#events = events;
     this.#ranks = config(ranks, rankTable); this.#initial = config(initial, finite); this.#bounds = config(bounds, boundPair);

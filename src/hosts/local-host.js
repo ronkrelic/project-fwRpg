@@ -1,15 +1,19 @@
 /**
- * Solo is in-process by construction: only the contract and scheduler are
- * imported. No server/consensus module, networking, dependency or platform API.
+ * Solo is in-process by construction: the contract, scheduler and shared canon
+ * are imported. No server/consensus module or network transport belongs here.
+ * Platform-specific canon asset loading is fenced in the storage adapter.
  * The injected bus, clock, SaveGame and game callbacks remain their authorities;
  * LocalHost holds references, not copies of world truth. Nothing is persisted.
  * @module hosts/local-host
  */
+import { canon as sharedCanon } from '../storage/default-canon.js';
 import { copyWish } from './contract.js';
 import { TickRunner, synchronous } from './tick-runner.js';
 
 /** The first body behind the host face. All callbacks are synchronous. */
 export class LocalHost {
+  /** Shared read-only authored canon; never saved, replicated or host-owned. */
+  get canon() { return sharedCanon; }
   #events; #savegame; #runner; #validate; #busy = false;
   /**
    * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?}.
