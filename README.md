@@ -1306,7 +1306,7 @@ is enabled. No wildcard ACAO and no cookie authentication are added.
 
 ### Static page, live server truth
 
-The GitHub Pages /project-fwRpg/admin/ page replaces only the admin placeholder.
+The GitHub Pages /the-rpg-foundation/admin/ page replaces only the admin placeholder.
 All other website pages, including /play, stay unchanged. Static HTML/CSS/JS uses
 the existing dark/amber language, native labeled controls and live status text;
 there is no framework, build step, remote asset, analytics or automatic API request.
@@ -1379,3 +1379,22 @@ the fenced third-party subtree.
 bytes, license and revision, import the real ESM entry in Node without creating
 a renderer, and reject representative static/dynamic/URL/page references. This
 is not a browser/WebGL rendering test. CI remains pinned to Node 24.x.
+
+## Official framework name: The RPG Foundation
+
+The framework is **The RPG Foundation**, by Relic & Ember Studios.
+Its repository is [ronkrelic/the-rpg-foundation](https://github.com/ronkrelic/the-rpg-foundation)
+and its builder front door is [the live website](https://ronkrelic.github.io/the-rpg-foundation/).
+The original heading above is retained as historical text under the README's
+append-only convention; it is not the current public framework name. Package
+names and internal module identifiers remain unchanged. Future games fork this
+foundation and receive their own names.
+
+The current headless architecture is render-ready by design, not a package of
+rendering tools: hosts are shells around state authorities, the headless core
+has no DOM dependency, and state is separate from a picture. Basic render parts
+are on the roadmap; no rendered game client is included today.
+
+Designed and Made by Relic & Ember Studios
+
+We wake worlds.
