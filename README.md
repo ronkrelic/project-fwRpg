@@ -2286,3 +2286,126 @@ current-door instructions around lines 2106–2179 are superseded above: default
 is persistent real operation, and the former behavior now needs --disposable.
 The actual local Windows/browser walk remains the true end-to-end test; CI proves
 headless composition, guards and persistence, not the owner's local environment.
+
+## Movement authority — December 4, 2026
+
+The engine now has a headless **MovementSystem** in `src/systems/movement.js`: one
+instance per world is the single authority for entity position and in-flight
+transit. EntityRegistry remains the sole population authority; it still stores
+only skeletal identities and kinds. Hosts schedule systems, never own movement.
+This leg does **not** connect First Light's traveler or change any renderer.
+Rendering must eventually reflect these views, never assign their positions.
+
+### Authority and intents
+
+Construct `new MovementSystem({ entities, events, clock, policy? })` with the
+world's existing services. Trusted spawn composition calls
+`register(identity, { controller, position: { x, y, z }, maxSpeed? })` once for an
+existing entity. Reenrollment refuses, so enrollment cannot reposition an actor.
+There is deliberately no controller-transfer or teleport operation. Controllers
+are opaque nonempty strings supplied by trusted authenticated composition, not
+identity claims copied from a client wish. ServerHost's existing binding and
+validation guards remain mandatory; no new authentication scheme is introduced.
+
+A controller submits either:
+
+`move(controller, { identity, id, destination: { x, y, z }, speed? })`
+
+`move(controller, { identity, id, waypoints: [{ x, y, z }, ...], speed? })`
+
+Both return frozen `{ accepted: true }` or `{ accepted: false, reason }`. The
+controller must own that enrolled identity. Unknown/retired movers, non-JSON
+input, extra fields, malformed/nonfinite/out-of-range coordinates, empty or
+oversized routes, invalid speeds, replayed intent IDs and active-route conflicts
+refuse with plain reasons. Accepted IDs are retained per entity for its lifetime
+and saved, so replaying an older completed or cancelled journey also refuses.
+That history grows with accepted journeys; sequence-based compaction is a future
+policy decision, not silently weakened replay protection. Rejected IDs are not
+consumed. To replace an active route, cancel it before submitting a new ID.
+
+`cancel(controller, identity)` checks ownership and stops at the last simulated
+position, without advancing an un-ticked interval. `setPosition(identity, ...)`
+and `setTransit(identity, ...)` always refuse, including calls from hosts or
+other systems. `lookup(identity)` returns a detached deeply frozen view of
+position, speed bound, transit (ID, remaining waypoints, speed) and accepted-ID
+history, or null. Editing a view, enrollment input, route input or snapshot
+cannot mutate the authority. Private fields and a frozen instance prevent direct
+position assignment. Construct/restore services and enrollment are trusted
+composition capabilities; do not expose the authority object as a client RPC.
+
+### Time, plain-data defaults and events
+
+All points explicitly use x/y/z (a 2D game supplies z:0). World units are
+game-defined; speeds are units/second and clock deltas are milliseconds. The
+exported frozen MOVEMENT_DEFAULTS are plain bootstrap data: defaultSpeed 1,
+maxSpeed 10000, maxCoordinate 1000000 (absolute, on each axis), maxWaypoints 256.
+An entity's omitted maxSpeed uses defaultSpeed; an omitted intent speed uses its
+entity bound. A full explicit policy may override these data within validated
+safety ceilings. No canon SQL values were changed or added. A later approved
+canon adapter may supply movement policy and per-entity speed data.
+
+Call `tick()` after advancing the injected clock. The system samples it once and
+spends at most speed × elapsed-seconds distance per mover, including across
+multiple straight-line waypoint segments. It never overshoots, banks unused
+distance, or advances twice at the same timestamp. A newly accepted move starts
+at the current clock boundary, not at some earlier idle tick. The clock must be
+nonnegative safe whole milliseconds, matching host tick guards. There is no
+ambient timer, fixed frame rate or hidden random input. Zero-time ticks emit no
+progress; coincident waypoints resolve on the next positive elapsed tick.
+
+The ordinary EventBus topics are `movement.started`,
+`movement.waypointReached`, `movement.arrived`, `movement.cancelled` and
+`movement.rejected`. Payloads are detached/frozen: successful lifecycle events
+carry identity and position; started includes transit, waypointReached includes
+ID and remaining count, arrival includes ID, cancellation includes ID/reason.
+Rejections carry identity (or null for malformed input) and reason. State commits
+before notification. Reentrant mutation refuses while notifications run; tick
+and snapshot reentry throw. A retired mover disappears immediately from reads
+and saves and its in-flight cancellation is published on the next movement tick.
+
+### Host and SaveGame composition
+
+LocalHost and ServerHost accept an **optional** `movement` service. Their existing
+FIFO, authorization and callback behavior is unchanged without it. When supplied,
+its tick runs after clock advancement and all existing hooks, preserving those
+hooks' relative order. Do not also install movement.tick as another hook.
+Authored applyWish still owns dispatch: spawn with EntityRegistry, enroll through
+movement.register, and route approved wishes through movement.move/cancel. Hosts
+do not gain a population, position ledger or permissive network dispatch. The
+composition tests spawn through real host wishes and move without any renderer.
+
+Use `withMovement(existingManifest, movement)` with SaveGame to add the movement
+entry explicitly. The existing manifest must include entities. This adapter
+returns a new manifest: movement saves after existing entries and restores
+immediately after the fresh EntityRegistry, using that staged population.
+DEFAULT_MANIFEST and all legacy exact-key saves remain unchanged unless a game
+opts in; opt-in worlds have one additional system and saved authority.
+
+Movement `snapshot()` captures policy, positions, remaining routes, speeds, bounds,
+controllers and accepted-ID history as plain data. Static
+`MovementSystem.restore(snapshot, { entities, events, clock })` validates the
+whole shape into a fresh authority without replaying movement lifecycle events.
+The SaveGame adapter takes its clock from `services.movement.clock`, for example
+`savegame.restore(saved, { ...otherServices, movement: { clock: freshClock } })`.
+It binds the restored entities, not a running population. Recompose SaveGame and
+the host around that fresh graph and its callbacks before continuing. As with
+other authorities, save only between operations at a stable clock boundary.
+Restore preserves the exact last simulated position, remaining waypoints and
+speed, rebases elapsed time to the supplied clock, and performs no offline
+catch-up. Round-trip tests continue a mid-flight restored journey to arrival.
+
+### Scope and proof boundaries
+
+This is movement authority and advancement, **not pathfinding**. Only straight-line
+and explicit waypoint travel are supported. The headless world has no terrain
+representation yet: terrain passability, collision, A*, navigation, combat, NPC
+behavior changes and save-version migration are deliberately future legs. No
+rendering, First Light/creator/admin changes or workflow changes belong here.
+With owner approval, only the changed source files' exact runtime mirrors are
+synchronized; the existing byte/inventory parity guard remains unchanged.
+
+The node:test proofs are in tests/movement.test.js and execute under the existing
+CI tests/*.test.js glob, not a separate dormant script. Raw GitHub Actions TAP is
+the execution evidence; browser editing is not local Node execution. Automated
+headless proof does not replace the owner's local walk, which is the true
+end-to-end test. These bootstrap/API/timing choices remain open to owner overrule.

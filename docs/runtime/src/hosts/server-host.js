@@ -21,19 +21,23 @@ export class ServerHost {
   /**
    * @param {object} options {events, savegame, clock, entities, applyWish,
    * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
-   * hooks?, topics?:string[]}. Unlike solo, validation and view policy are REQUIRED.
+   * hooks?, topics?:string[], movement?}. Unlike solo, validation and view policy are REQUIRED.
    * Validation receives detached frozen data and trusted binding, never wire identity.
    * topics explicitly selects ordinary committed bus events for replication as
    * {topic,payload}. snapshotRecords projects granular pictures, NOT the full save.
    * @throws {TypeError} Invalid services or policy. No network is opened here.
    */
   constructor({ events, savegame, clock, entities, applyWish, validateWish,
-    snapshotRecords, view, hooks = [], topics = [] }) {
+    snapshotRecords, view, hooks = [], topics = [], movement = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
     if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
-    this.#runner = new TickRunner({ clock, applyWish, hooks });
+    // Optional movement authority scheduling only: authored applyWish still owns dispatch and
+    // authentication. Appending preserves the relative order of existing hooks.
+    if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
+    this.#runner = new TickRunner({ clock, applyWish,
+      hooks: movement === null ? hooks : [...hooks, () => movement.tick()] });
     this.#sessions = new SessionManager({ entities, snapshot: () => {
       this.#idle();
       this.#busy = true;

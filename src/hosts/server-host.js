@@ -33,7 +33,7 @@ export class ServerHost {
     if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
     if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
-    // Optional authority scheduling only: authored applyWish still owns dispatch and
+    // Optional movement authority scheduling only: authored applyWish still owns dispatch and
     // authentication. Appending preserves the relative order of existing hooks.
     if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
     this.#runner = new TickRunner({ clock, applyWish,

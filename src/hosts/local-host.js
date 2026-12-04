@@ -26,7 +26,7 @@ export class LocalHost {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if (validateWish !== null && typeof validateWish !== 'function') throw new TypeError('Wish validator must be a function');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
-    // Optional authority scheduling only: authored applyWish still owns dispatch and
+    // Optional movement authority scheduling only: authored applyWish still owns dispatch and
     // authentication. Appending preserves the relative order of existing hooks.
     if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
     this.#runner = new TickRunner({ clock, applyWish,

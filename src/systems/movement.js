@@ -1,5 +1,5 @@
 /**
- * Sole entity placement and transit authority. No terrain, renderer or ambient time.
+ * Sole entity placement and transit authority (one instance per world). No terrain, renderer or ambient time.
  * Trusted composition enrolls an existing population identity once; controllers
  * submit routes, never coordinates to assign. All public pictures are detached
  * and deeply frozen. Clock deltas are milliseconds; speed is world units/second.
@@ -84,7 +84,7 @@ export class MovementSystem {
     if (!speed(maxSpeed, this.#policy.maxSpeed)) return this.#reject(identity, 'Invalid speed bound');
     const now = this.#now();
     this.#records.set(identity, { identity, controller, position: copyData(position),
-      maxSpeed, transit: null, lastIntent: null, updated: now });
+      maxSpeed, transit: null, intentIds: [], updated: now });
     return picture({ accepted: true });
   }
   /**
@@ -92,7 +92,7 @@ export class MovementSystem {
    * @param {object} intent {identity, id, destination} OR {identity, id, waypoints},
    * plus optional speed (defaults to entity bound). Routes are never pathfinding.
    * @returns {object} Plain acceptance/refusal. Duplicate IDs are remembered per entity
-   * until the next accepted intent, including after arrival/cancellation and restore.
+   * for its lifetime, including after later intents, cancellation and restore.
    */
   move(controller, input) {
     let intent;
@@ -105,7 +105,7 @@ export class MovementSystem {
     const routeKey = Object.hasOwn(intent, 'destination') ? 'destination' : 'waypoints';
     const keys = ['identity', 'id', routeKey, ...(Object.hasOwn(intent, 'speed') ? ['speed'] : [])];
     if (!shape(intent, keys) || !key(intent.id)) return this.#reject(identity, 'Invalid movement intent');
-    if (r.lastIntent === intent.id) return this.#reject(identity, 'Duplicate intent');
+    if (r.intentIds.includes(intent.id)) return this.#reject(identity, 'Duplicate intent');
     if (r.transit) return this.#reject(identity, 'Movement conflict');
     const route = routeKey === 'destination' ? [intent.destination] : intent.waypoints;
     if (!Array.isArray(route) || !route.length || route.length > this.#policy.maxWaypoints
@@ -117,7 +117,7 @@ export class MovementSystem {
     this.#busy = true;
     try {
       r.transit = { id: intent.id, waypoints: copyData(route), speed: velocity };
-      r.lastIntent = intent.id; r.updated = now;
+      r.intentIds.push(intent.id); r.updated = now;
       this.#event('started', r, { transit: r.transit });
       return picture({ accepted: true });
     } finally { this.#busy = false; }
@@ -210,13 +210,14 @@ export class MovementSystem {
     if (!shape(state, ['policy', 'records']) || !Array.isArray(state.records)) throw new TypeError('Invalid movement snapshot');
     const result = new MovementSystem({ ...services, policy: state.policy });
     for (const r of state.records) {
-      if (!shape(r, ['identity', 'controller', 'position', 'maxSpeed', 'transit', 'lastIntent'])
-        || !(r.lastIntent === null || key(r.lastIntent))) throw new TypeError('Invalid movement record');
+      if (!shape(r, ['identity', 'controller', 'position', 'maxSpeed', 'transit', 'intentIds'])
+        || !Array.isArray(r.intentIds) || !r.intentIds.every(key)
+        || new Set(r.intentIds).size !== r.intentIds.length) throw new TypeError('Invalid movement record');
       // Preflight directly: do not call public enrollment and emit rejection events.
       if (!key(r.identity) || !result.#entities.exists(r.identity) || result.#records.has(r.identity)
         || !key(r.controller) || !point(r.position, state.policy) || !speed(r.maxSpeed, state.policy.maxSpeed)) throw new TypeError('Invalid movement identity/placement');
       if (r.transit !== null && (!shape(r.transit, ['id', 'waypoints', 'speed'])
-        || !key(r.transit.id) || r.lastIntent !== r.transit.id || !speed(r.transit.speed, r.maxSpeed)
+        || !key(r.transit.id) || r.intentIds.at(-1) !== r.transit.id || !speed(r.transit.speed, r.maxSpeed)
         || !Array.isArray(r.transit.waypoints) || !r.transit.waypoints.length
         || r.transit.waypoints.length > state.policy.maxWaypoints
         || !r.transit.waypoints.every(p => point(p, state.policy)))) throw new TypeError('Invalid movement transit');

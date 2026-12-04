@@ -249,3 +249,13 @@ for (const Host of [LocalHost, ServerHost]) {
     assert.deepEqual(host.snapshot().movement, w.movement.snapshot());
   });
 }
+
+test('movement: replay of an older accepted intent stays rejected after later journeys and restore', () => {
+  const w = world(), a = w.spawn();
+  w.movement.move('alice', intent(a, 'first', p(2))); w.advance(1000);
+  w.movement.move('alice', intent(a, 'second', p(4))); w.movement.cancel('alice', a);
+  assert.match(w.movement.move('alice', intent(a, 'first')).reason, /Duplicate/);
+  const restored = MovementSystem.restore(w.movement.snapshot(), w);
+  assert.match(restored.move('alice', intent(a, 'first')).reason, /Duplicate/);
+  assert.match(restored.move('alice', intent(a, 'second')).reason, /Duplicate/);
+});
