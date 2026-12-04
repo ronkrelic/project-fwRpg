@@ -21,62 +21,6 @@ export class ServerHost {
   /**
    * @param {object} options {events, savegame, clock, entities, applyWish,
    * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
-   * hooks?, topics?:string[]}. Unlike solo, validation and view policy are REQUIRED.
-   * Validation receives detached frozen data and trusted binding, never wire identity.
-   * topics explicitly selects ordinary committed bus events for replication as
-   * {topic,payload}. snapshotRecords projects granular pictures, NOT the full save.
-   * @throws {TypeError} Invalid services or policy. No network is opened here.
-   */
-  constructor({ events, savegame, clock, entities, applyWish, validateWish,
-    snapshotRecords, view, hooks = [], topics = [] }) {
-    if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
-    if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
-    if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
-    this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
-    this.#runner = new TickRunner({ clock, applyWish, hooks });
-    this.#sessions = new SessionManager({ entities, snapshot: () => {
-      this.#idle();
-      this.#busy = true;
-      try { return synchronous(snapshotRecords()); } finally { this.#busy = false; }
-    }, view: (record, binding, kind) => {
-      // Pure authored interest policy cannot reenter host mutation/lifecycle.
-      if (this.#busy) throw new Error('ServerHost policy reentry');
-      this.#busy = true;
-      try { return synchronous(view(record, binding, kind)); } finally { this.#busy = false; }
-    }, receiveWish: (wish, binding) => this.#submit(wish, binding) });
-    // Explicit topics avoid a second ledger and accidental replication of save events.
-    try {
-      for (const topic of topics) this.#off.push(events.subscribe(topic, payload => this.publish({ topic, payload })));
-    } catch (error) { for (const off of this.#off) off(); throw error; }
-  }
-  /** Idle-boundary operations must not observe half a tick or a policy callback. */
-  #idle() {
-    if (this.#busy || this.#runner.busy) throw new Error('ServerHost requires an idle boundary');
-  }
-  /** One validation lane for trusted local submissions AND every bound client. */
-  #submit(input, binding) {
- * Authoritative Node-only online host: one process, one world, initially 30-40
- * players. This is NOT the future 2-4 player WebRTC ConsensusHost. Services own
- * all world truth; this module owns only a FIFO, live bindings and subscriptions.
- * No loop, timer, authentication scheme or durable authority is introduced.
- * @module hosts/server-host
- */
-import { canon as sharedCanon } from '../storage/default-canon.js';
-import { copyWish } from './contract.js';
-import { TickRunner, synchronous } from './tick-runner.js';
-import { SessionManager } from './sessions.js';
-import { attachWebSocketServer, jsonTransport, encodeClose } from './transport/websocket.js';
-
-/** Host contract plus explicit Node transport lifecycle. Callbacks are synchronous. */
-export class ServerHost {
-  /** Shared read-only authored canon; never saved, replicated or host-owned. */
-  get canon() { return sharedCanon; }
-  #events; #savegame; #runner; #sessions; #validate;
-  #busy = false; #stopped = false; #detach = null;
-  #connections = new Map(); #off = [];
-  /**
-   * @param {object} options {events, savegame, clock, entities, applyWish,
-   * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
    * hooks?, topics?:string[], movement?}. Unlike solo, validation and view policy are REQUIRED.
    * Validation receives detached frozen data and trusted binding, never wire identity.
    * topics explicitly selects ordinary committed bus events for replication as
@@ -253,4 +197,3 @@ export class ServerHost {
     return true;
   }
 }
-    
