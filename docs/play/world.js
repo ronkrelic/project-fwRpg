@@ -30,3 +30,8 @@ export function travelerPose(world, identity, reducedMotion = false) {
     yaw: Math.atan2(5 * Math.cos(phase), -Math.sin(phase)),
     stride: Math.sin(t * 2.5) * 0.25 };
 }
+
+/** Host ticks accept whole milliseconds; rAF timestamps are fractional. */
+export function frameDelta(now, previous) {
+  return previous === undefined ? 0 : Math.min(100, Math.max(0, Math.floor(now) - Math.floor(previous)));
+}
