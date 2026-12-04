@@ -9,6 +9,7 @@ import {TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme, crea
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,run,cls)=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',run);return b;};
+globalThis.addEventListener('offline',()=>approval?.disconnect());
 const panel=$('panel'), original=[...panel.children], book=createDraftBook();
 let snapshot=null, api=null, approval=null, heartbeat=null, epoch=0, active='desk';
 const themeButton=button('Switch to light theme',()=>toggleTheme(),'theme-toggle');
@@ -112,7 +113,7 @@ function renderAll() {
  for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
   if(tab.id==='accounts'){screen.append(badge('LIVE ACCOUNT OPERATIONS'),accountContents);continue;}
   if(tab.id==='desk'){
-   screen.append(el('p','This is the interface leg. Walk the rooms; try the dials; review an honest draft. SQL approval writing waits for the next wiring leg.','boundary'));
+   screen.append(el('p','Draft changes deliberately, review them, then approve through a connected trusted development server. Only local SQL and its mirror change; the owner reviews and commits.','boundary'));
    const cards=el('div',undefined,'desk-grid');for(const [title,text] of [['01 / Read','Every canon read reloads the repository’s literal SQL. No invented example values.'],['02 / Draft','Character and appearance dials make in-memory previews only. Nothing auto-applies.'],['03 / Review','See the exact row, old value and proposed value. Explicit approval needs a connected trusted development server.'],['04 / Own','Committed SQL remains the truth. Private server data never becomes public canon.']]){const c=el('article',undefined,'canon-card');c.append(el('h3',title),el('p',text));cards.append(c);}screen.append(cards);
    if(snapshot){screen.append(el('h3','Canon & serving mirror'));const list=el('ul');for(const f of snapshot.files)list.append(el('li',f.name+' — '+(f.mirrorMatches?'mirror matches':'MIRROR MISMATCH — inspect the working tree')));screen.append(list);}continue;
   }
