@@ -6,6 +6,7 @@
  * honestly rather than silently painting another race. Units are arbitrary.
  * @module play/figure
  */
+import { formsFor, offeredForm } from './forms.js';
 import { appearanceOptions, offeredAppearance } from './appearance.js';
 export const BODY_RECIPES = Object.freeze({
   human: Object.freeze({ height:1.8, width:0.58, feature:'plain' }),
@@ -31,17 +32,19 @@ export function composeFigure(draft, canon) {
   if (!kit) throw new Error('This class has no procedural kit recipe yet.');
   const appearance = offeredAppearance(canon,draft.appearance,draft.race);
   const hair = appearanceOptions(canon,draft.race).hair.find(row=>row.id===appearance.hair);
-  const {height:h,width:w}=body, c=appearance.colors, skin=c.skin, pieces=[];
+  const forms=formsFor(canon,draft.race), form=offeredForm(forms,draft.form), hints=forms.find(r=>r.id===form)??{};
+  const h=body.height*(hints.height??1), w=body.width, shoulders=hints.shoulders??1, hips=hints.hips??1;
+  const c=appearance.colors, skin=c.skin, pieces=[];
   const add=(id,geometry,args,position,color,scale=[1,1,1],rotation=[0,0,0])=>pieces.push({id,geometry,args,position,color,scale,rotation});
   const box=(id,size,position,color,rotation)=>add(id,'box',size,position,color,[1,1,1],rotation);
   for(const side of [-1,1]) {
-    const x=side*w*.23;
+    const x=side*w*.23*hips;
     add('leg-'+side,'cylinder',[w*.17,w*.15,h*.30,6],[x,h*.28,0],c.pants);
     box('shoe-'+side,[w*.36,h*.13,w*.59],[x,h*.075,w*.07],c.shoes);
-    add('arm-'+side,'cylinder',[w*.14,w*.12,h*.30,6],[side*w*.66,h*.54,0],c.shirt,[1,1,1],[0,0,side*.12]);
-    add('hand-'+side,'sphere',[w*.145,6,4],[side*w*.70,h*.37,0],skin);
+    add('arm-'+side,'cylinder',[w*.14,w*.12,h*.30,6],[side*w*.66*shoulders,h*.54,0],c.shirt,[1,1,1],[0,0,side*.12]);
+    add('hand-'+side,'sphere',[w*.145,6,4],[side*w*.70*shoulders,h*.37,0],skin);
   }
-  box('shirt',[w,h*.29,w*.49],[0,h*.57,0],c.shirt);
+  add('shirt','cylinder',[w*shoulders/Math.SQRT2,w*hips/Math.SQRT2,h*.29,4],[0,h*.57,0],c.shirt,[1,1,.49],[0,Math.PI/4,0]);
   add('neck','cylinder',[w*.15,w*.17,h*.08,6],[0,h*.755,0],skin);
   add('head','sphere',[1,8,6],[0,h*.86,0],skin,[w*.36,h*.105,w*.33]);
   for(const side of [-1,1]) add('eye-'+side,'sphere',[w*.035,5,4],[side*w*.12,h*.88,w*.30],'#111111');
@@ -56,5 +59,5 @@ export function composeFigure(draft, canon) {
   if(hair.shape==='long')box('long-hair',[w*.66,h*.24,w*.15],[0,h*.83,-w*.29],c.hair);
   if(hair.shape==='topknot')add('topknot','sphere',[w*.14,6,4],[0,h*1.015,-w*.08],c.hair);
   // Class affects the open stat ledger only. No kit exists in creation.
-  return {race:draft.race,class:draft.class,body:{...body},kit:[...kit],hair:{id:hair.id,shape:hair.shape,color:c.hair},appearance,pieces};
+  return {race:draft.race,class:draft.class,form,proportions:{shoulders,hips,height:hints.height??1},body:{...body,height:h},kit:[...kit],hair:{id:hair.id,shape:hair.shape,color:c.hair},appearance,pieces};
 }

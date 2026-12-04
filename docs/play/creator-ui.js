@@ -4,6 +4,7 @@
  * or storage access hides in the form. Native controls keep keyboard semantics.
  * @module play/creator-ui
  */
+import { defaultForm } from './forms.js';
 import { COLOR_PARTS, hexColor, appearanceRecord } from './appearance.js';
 import { CREATOR_STEPS, CREATOR_SUCCESS, creatorStep, adjustmentWords } from './creator-flow.js';
 /** Compose one disposable creator; leaving its menu releases the figure context. */
@@ -41,7 +42,7 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
   function complete(){try{
     if(!ready())throw new Error('The live demo world is unavailable. No character was created.');
     if(!update())return;
-    const record=store.create(draft.name,draft.race,draft.class,draft.appearance);
+    const record=store.create(draft.name,draft.race,draft.class,draft.appearance,draft.form);
     const dialog=el('dialog',null,'creator-success'),done=panel('Return to Solo',()=>{dialog.close();onBirth(record);});
     dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();onBirth(record);});dialog.append(el('h3','A new beginning'),el('p',CREATOR_SUCCESS),done);area.append(dialog);dialog.showModal();done.focus();
   }catch(error){report(error);}}
@@ -55,12 +56,15 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
       const classWords=el('div',null,'class-benefits');
       const refresh=()=>{ledger.replaceChildren(el('p',chosenRace?'Race adjustments':'Preview suggestion: '+draft.race+'. Choose a race to use it.','character-hint'),benefits('race'),table());classWords.replaceChildren(el('p','Class adjustments: plain clothes for every class; no equipment or gameplay effects are granted.','character-hint'),benefits('class'));update();};
       const enabled=()=>{next.disabled=!(draft.name.trim()&&chosenRace&&chosenClass);};
-      function choose(kind,value){if(!value)return;draft={...draft,[kind]:value};if(kind==='race'){chosenRace=true;draft={...draft,appearance:appearanceRecord({...draft.appearance,colors:{...draft.appearance.colors,skin:store.looks(value).initial.colors.skin}})};}else chosenClass=true;refresh();enabled();}
+      function choose(kind,value){if(!value)return;draft={...draft,[kind]:value};if(kind==='race'){chosenRace=true;draft={...draft,form:defaultForm(store.forms(value),draft.form),appearance:appearanceRecord({...draft.appearance,colors:{...draft.appearance.colors,skin:store.looks(value).initial.colors.skin}})};}else chosenClass=true;refresh();refreshSex();enabled();}
       const race=selector('Race',model.races,draft.race,value=>choose('race',value)),job=selector('Class',model.classes,draft.class,value=>choose('class',value));
+      const sex=el('div');
+      function refreshSex(){sex.replaceChildren();const forms=store.forms(draft.race);if(forms.length>1){const pick=selector('Sex',forms,draft.form,value=>{draft={...draft,form:value};update();});sex.append(pick.wrap);}}
+      refreshSex();
       for(const [pick,chosen]of [[race,chosenRace],[job,chosenClass]]){const placeholder=el('option','Choose…');placeholder.value='';placeholder.disabled=true;pick.select.prepend(placeholder);if(!chosen)pick.select.value='';}
       const advance=()=>{if(next.disabled)return;try{store.checkName(input.value);if(!ready())throw new Error('The live demo world is unavailable. No character was created.');if(update()){step=creatorStep(step,1);render();}}catch(error){input.setAttribute('aria-invalid','true');report(error);input.focus();}};
       const next=arrow('Next: Dressing room','→',advance,true);input.addEventListener('input',()=>{draft={...draft,name:input.value};input.removeAttribute('aria-invalid');enabled();});
-      form.addEventListener('submit',event=>{event.preventDefault();advance();});form.append(label,input,help,race.wrap,job.wrap,classWords,el('p','Canon limit: '+store.limit()+' characters in this browser.','character-hint'));controls.append(form);arrows.append(previous,next);refresh();enabled();input.focus();
+      form.addEventListener('submit',event=>{event.preventDefault();advance();});form.append(label,input,help,race.wrap,job.wrap,sex,classWords,el('p','Canon limit: '+store.limit()+' characters in this browser.','character-hint'));controls.append(form);arrows.append(previous,next);refresh();enabled();input.focus();
     }else{
       const form=el('form');form.noValidate=true;
       const top=el('div',null,'dressing-tools'),hair=selector('Hair',look.hair,draft.appearance.hair,value=>{draft={...draft,appearance:appearanceRecord({...draft.appearance,hair:value})};update();});
@@ -69,7 +73,7 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
       form.addEventListener('submit',event=>{event.preventDefault();complete();});controls.append(form);arrows.append(previous,arrow('Create Character','→',complete));update();hair.select.focus();
     }
   }
-  try{const model=store.options(),look=store.looks(model.races[0].id);draft={name:'',race:model.races[0].id,class:model.classes[0].id,appearance:look.initial};if(typeof createFigure!=='function')throw new Error('The procedural preview is unavailable. Creation is unavailable.');view=createFigure(canvas);document.body.classList.add('creator-open');render();}
+  try{const model=store.options(),look=store.looks(model.races[0].id);draft={name:'',race:model.races[0].id,class:model.classes[0].id,form:defaultForm(store.forms(model.races[0].id)),appearance:look.initial};if(typeof createFigure!=='function')throw new Error('The procedural preview is unavailable. Creation is unavailable.');view=createFigure(canvas);document.body.classList.add('creator-open');render();}
   catch(error){report(error);controls.append(panel('Back',onBack));}
   // Escape stays within native picker/dialog semantics, not the background menu.
   const escape=event=>{if(event.key==='Escape')event.stopPropagation();};area.addEventListener('keydown',escape);

@@ -7,6 +7,7 @@
  */
 import { birthOptions, birthComposition, birthStats } from './birth.js';
 import { historicalAppearance, appearanceOptions, offeredAppearance, randomizeLook } from './appearance.js';
+import { formsFor, defaultForm, offeredForm } from './forms.js';
 import { composeFigure } from './figure.js';
 export const CHARACTER_KEY = 'the-rpg-foundation:solo-characters:v1';
 /** Read the authored policy with no JavaScript fallback or second default. */
@@ -26,7 +27,8 @@ export function characterName(value) {
 }
 /** Validate the exact portable record; reject malformed data without overwriting it. */
 export function characterRecord(value) {
-  const keys = value && Object.keys(value).sort().join(',');
+  const keys = value && Object.keys(value).filter(k=>k!=='form').sort().join(',');
+  if(value && 'form' in value && typeof value.form!=='string')throw new Error('Invalid character form.');
   const legacy = keys === 'createdAt,id,name';
   const hasAppearance = keys === 'appearance,birthStats,class,createdAt,id,name,race';
   const current = hasAppearance || keys === 'birthStats,class,createdAt,id,name,race';
@@ -43,6 +45,7 @@ export function characterRecord(value) {
     }
     Object.assign(record, { race: value.race, class: value.class, birthStats: Object.freeze({ ...value.birthStats }) });
   }
+  if (current && 'form' in value) record.form=value.form;
   if (hasAppearance) record.appearance = historicalAppearance(value.appearance);
   return Object.freeze(record);
 }
@@ -65,7 +68,11 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
       if (data.version < 3 && records.some(record => 'appearance' in record)) throw new Error();
       if (new Set(records.map(r => r.id)).size !== records.length || new Set(records.map(r => r.name.toLowerCase())).size !== records.length) throw new Error();
       if (data.version < 4 && records.some(record => record.appearance && 'skin' in record.appearance.colors)) throw new Error();
-      return records;
+      return records.map(record=>{
+        if(!record.race || 'form' in record)return record;
+        const form=canon.has('birth-race',record.race)?defaultForm(formsFor(canon,record.race)):'';
+        return Object.freeze({...record,form});
+      });
     } catch { throw new Error('Browser character data is invalid. Nothing was overwritten.'); }
   }
   function write(characters) {
@@ -84,15 +91,16 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
   return Object.freeze({
     checkName,
     limit: () => characterCap(canon), list,
-    options: () => birthOptions(canon),
+    options: () => {const o=birthOptions(canon);return {...o,races:o.races.map(r=>({...r,forms:formsFor(canon,r.id)}))};},
+    forms: race => formsFor(canon,race),
     birth: (race, job) => birthComposition(canon, race, job),
     looks: race => appearanceOptions(canon,race),
     figure: draft => composeFigure(draft, canon),
     randomize: (draft, random) => randomizeLook(draft, canon, random),
-    create(value, race, job, appearance) {
+    create(value, race, job, appearance, form) {
       const name = checkName(value), records = list();      const stats = birthStats(canon, race, job);
       const look = offeredAppearance(canon, appearance ?? appearanceOptions(canon,race).initial,race);
-      const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats, appearance: look });
+      const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats, appearance: look, form:offeredForm(formsFor(canon,race),form) });
       if (records.some(r => r.id === record.id)) throw new Error('Character identity collision. Nothing was changed.');
       write([...records, record]); return record;
     },

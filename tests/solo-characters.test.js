@@ -61,7 +61,7 @@ test('Solo characters: zero, missing and malformed policies fail closed with no 
 });
 test('Solo characters: versioned JSON records survive reload, select and explicit remove without progress', () => {
   const storage = memory(), records = store(storage), saved = records.create('Aster');
-  assert.deepEqual(saved,{id:'test-character-1',name:'Aster',createdAt:'2026-12-04T02:00:00.000Z',race:'dwarf',class:'hunter',birthStats:{agility:11,endurance:13,intelligence:10,strength:11,vitality:12,wisdom:12},appearance:{hair:'short',colors:{skin:'#ad714b',hair:'#3b2417',shirt:'#3979b8',pants:'#646b78',shoes:'#70452b'}}});
+  assert.deepEqual(saved,{id:'test-character-1',name:'Aster',createdAt:'2026-12-04T02:00:00.000Z',race:'dwarf',class:'hunter',form:'male',birthStats:{agility:11,endurance:13,intelligence:10,strength:11,vitality:12,wisdom:12},appearance:{hair:'short',colors:{skin:'#ad714b',hair:'#3b2417',shirt:'#3979b8',pants:'#646b78',shoes:'#70452b'}}});
   assert.deepEqual(JSON.parse(storage.getItem(CHARACTER_KEY)),{version:4,characters:[saved]});
   assert.match(CHARACTER_KEY,/^the-rpg-foundation:solo-characters:v1$/);
   const reloaded = store(storage); assert.deepEqual(reloaded.select(saved.id),saved);

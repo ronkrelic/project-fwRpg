@@ -29,7 +29,7 @@ export function createFigure(canvas) {
   const observer=new ResizeObserver(resize);observer.observe(canvas);
   resize();
   return Object.freeze({
-    update(description){clear();for(const p of description.pieces){const mesh=new THREE.Mesh(new constructors[p.geometry](...p.args),new THREE.MeshStandardMaterial({color:p.color,flatShading:true,roughness:.9}));mesh.position.set(...p.position);mesh.scale.set(...p.scale);mesh.rotation.set(...p.rotation);mesh.name=p.id;group.add(mesh);}canvas.dataset.race=description.race;canvas.dataset.class=description.class??'';draw();},
+    update(description){clear();for(const p of description.pieces){const mesh=new THREE.Mesh(new constructors[p.geometry](...p.args),new THREE.MeshStandardMaterial({color:p.color,flatShading:true,roughness:.9}));mesh.position.set(...p.position);mesh.scale.set(...p.scale);mesh.rotation.set(...p.rotation);mesh.name=p.id;group.add(mesh);}canvas.dataset.form=description.form;canvas.dataset.proportions=JSON.stringify(description.proportions);canvas.dataset.race=description.race;canvas.dataset.class=description.class??'';draw();},
     front(lock=false){yaw=figureYaw(yaw,0,true);drag=null;locked=lock;draw();},
     unlock(){locked=false;},
     dispose(){observer.disconnect();canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('keydown',keydown);clear();renderer.dispose();}

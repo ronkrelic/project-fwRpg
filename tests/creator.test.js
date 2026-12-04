@@ -14,6 +14,7 @@ import {appearanceOptions,appearanceRecord,hexColor,randomizeLook} from '../docs
 import {composeFigure,BODY_RECIPES,KIT_RECIPES,figureYaw} from '../docs/play/figure.js';
 import {CREATOR_STEPS,CREATOR_SUCCESS,creatorStep,adjustmentWords} from '../docs/play/creator-flow.js';
 import {createCharacters,CHARACTER_KEY} from '../docs/play/characters.js';
+import {formsFor,defaultForm,offeredForm} from '../docs/play/forms.js';
 import {createCreator} from '../docs/play/creator-ui.js';
 import {nativeDocument,descendants,figureStub} from './creator-dom-helper.js';
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
@@ -47,12 +48,12 @@ test('Creator: randomize changes appearance only with every result still adjusta
 });
 test('Creator: version four appearance snapshots preserve untouched version one and two records',()=>{
  const one={id:'one',name:'Elder',createdAt:'2026-12-03T00:00:00.000Z'},two={...one,id:'two',name:'Briar',race:'elf',class:'mage',birthStats:{intelligence:15}},s=memory();
- for(const [version,record]of [[1,one],[2,two]]){const raw=JSON.stringify({version,characters:[record]});s.setItem(CHARACTER_KEY,raw);const service=createCharacters({canon,storage:s});assert.deepEqual(service.select(record.id),record);assert.equal(s.getItem(CHARACTER_KEY),raw);}
- s.setItem(CHARACTER_KEY,JSON.stringify({version:2,characters:[one,two]}));const service=createCharacters({canon,storage:s}),fresh=service.create('Aster','orc','warrior',draft().appearance),saved=JSON.parse(s.getItem(CHARACTER_KEY));assert.equal(saved.version,4);assert.deepEqual(saved.characters,[one,two,fresh]);assert.deepEqual(Object.keys(fresh).sort(),['appearance','birthStats','class','createdAt','id','name','race']);assert.deepEqual(createCharacters({canon,storage:s}).select(fresh.id),fresh);
+ for(const [version,record]of [[1,one],[2,two]]){const raw=JSON.stringify({version,characters:[record]});s.setItem(CHARACTER_KEY,raw);const service=createCharacters({canon,storage:s});assert.deepEqual(service.select(record.id),record.race?{...record,form:'male'}:record);assert.equal(s.getItem(CHARACTER_KEY),raw);}
+ s.setItem(CHARACTER_KEY,JSON.stringify({version:2,characters:[one,two]}));const service=createCharacters({canon,storage:s}),fresh=service.create('Aster','orc','warrior',draft().appearance),saved=JSON.parse(s.getItem(CHARACTER_KEY));assert.equal(saved.version,4);assert.deepEqual(saved.characters,[one,{...two,form:'male'},fresh]);assert.deepEqual(Object.keys(fresh).sort(),['appearance','birthStats','class','createdAt','form','id','name','race']);assert.deepEqual(createCharacters({canon,storage:s}).select(fresh.id),fresh);
 });
 test('Creator: pure body and class recipes compose exact scaled primitive descriptions',()=>{
  assert.deepEqual(Object.fromEntries(Object.entries(BODY_RECIPES).map(([k,v])=>[k,[v.height,v.width]])),{human:[1.8,.58],orc:[2.15,.85],elf:[1.95,.43],dwarf:[1.45,.70]});
- for(const race of Object.keys(BODY_RECIPES))for(const job of Object.keys(KIT_RECIPES)){const d=composeFigure({...draft(),race,class:job},canon),h=BODY_RECIPES[race].height,w=BODY_RECIPES[race].width;assert.deepEqual(d.kit,[]);assert.deepEqual(d.kit,KIT_RECIPES[job]);assert.ok(!d.pieces.some(p=>/sword|shield|bow|hood|staff|robe|helmet|hair-cap/.test(p.id)));assert.deepEqual(d.pieces.find(p=>p.id==='shirt').args,[w,h*.29,w*.49]);assert.equal(d.pieces.find(p=>p.id==='shirt').color,draft().appearance.colors.shirt);assert.ok(d.pieces.every(p=>['box','sphere','cylinder','cone','torus'].includes(p.geometry)));assert.deepEqual(JSON.parse(JSON.stringify(d)),d);}
+ for(const race of Object.keys(BODY_RECIPES))for(const job of Object.keys(KIT_RECIPES)){const d=composeFigure({...draft(),race,class:job},canon),h=BODY_RECIPES[race].height,w=BODY_RECIPES[race].width;assert.deepEqual(d.kit,[]);assert.deepEqual(d.kit,KIT_RECIPES[job]);assert.ok(!d.pieces.some(p=>/sword|shield|bow|hood|staff|robe|helmet|hair-cap/.test(p.id)));assert.deepEqual(d.pieces.find(p=>p.id==='shirt').args,[w*1.04/Math.SQRT2,w/Math.SQRT2,h*1.005*.29,4]);assert.equal(d.pieces.find(p=>p.id==='shirt').color,draft().appearance.colors.shirt);assert.ok(d.pieces.every(p=>['box','sphere','cylinder','cone','torus'].includes(p.geometry)));assert.deepEqual(JSON.parse(JSON.stringify(d)),d);}
  assert.ok(composeFigure({...draft(),race:'orc'},canon).pieces.some(p=>p.id==='tusk-1'));assert.ok(composeFigure({...draft(),race:'elf'},canon).pieces.some(p=>p.id==='ear-1'));assert.ok(composeFigure({...draft(),race:'dwarf'},canon).pieces.some(p=>p.id==='beard'));
  assert.deepEqual(composeFigure({...draft(),class:null},canon).kit,[]);assert.throws(()=>composeFigure({...draft(),race:'unknown'},canon),/no procedural/);assert.throws(()=>composeFigure({...draft(),class:'unknown'},canon),/no procedural/);
 });
@@ -80,4 +81,30 @@ test('Creator: slim shelves end in keyboard gear chips opening native choosers w
 test('Creator: renderer has no idle or authority loop and front rotation is exact keyboard-accessible',async()=>{
  assert.equal(figureYaw(.2,.3),.5);assert.equal(figureYaw(2,0,true),0);assert.throws(()=>figureYaw(NaN));const renderer=await read('docs/play/figure-view.js');assert.match(renderer,/preserveDrawingBuffer:true/);assert.doesNotMatch(renderer,/requestAnimationFrame|setInterval|Date.now|host\.tick|entities\./);for(const s of ['ArrowLeft','ArrowRight','Home','pointerdown','pointermove','pointerup','setPointerCapture','ResizeObserver','dispose()'])assert.ok(renderer.includes(s));
  for(const path of ['appearance.js','figure.js','creator-flow.js'])assert.doesNotMatch(await read('docs/play/'+path),/from ['"]three|document\.|window\.|localStorage/);const app=await read('docs/play/app.js');assert.ok(app.includes("if (page !== 'create') view.render();"));assert.ok(app.includes('world.host.tick(frameDelta(now, previous))'));const css=await read('docs/play/style.css');assert.match(css,/creator-open/);assert.match(css,/700px/);assert.match(css,/:focus-visible/);assert.ok(css.includes('#choices button.creator-arrow{display:block'));assert.ok(css.includes('#choices .creator-colors button.swatch,#choices .creator-colors button.custom-swatch'));assert.ok(css.includes('flex:0 0 54px;width:54px')); 
+});
+
+// Forms are an additive v4 identity field, never a numerical birth input.
+const withForms=byRace=>({ids:k=>canon.ids(k),has:(k,id)=>canon.has(k,id),get:(k,id)=>k==='birth-race'&&id in byRace?{...canon.get(k,id),forms:byRace[id]}:canon.get(k,id)});
+test('Creator forms: each shipped base owns detached numeric hint data',()=>{
+ for(const race of canon.ids('birth-race')){const rows=formsFor(canon,race);assert.deepEqual(rows.map(r=>r.id),['male','female']);for(const r of rows)for(const k of ['height','shoulders','hips'])assert.ok(Number.isFinite(r[k]));rows.pop();assert.equal(formsFor(canon,race).length,2);}
+});
+test('Creator forms: zero one and three offerings are data, never an assumed pair',()=>{
+ for(const rows of [[],[{id:'only',label:'Only'}],[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}]]){const c=withForms({human:rows});assert.deepEqual(formsFor(c,'human'),rows);assert.equal(defaultForm(rows),rows[0]?.id??'');assert.equal(offeredForm(rows),rows[0]?.id??'');assert.throws(()=>offeredForm(rows,'unoffered'),/Choose/);}
+ const rows=[{id:'x',label:'X'},{id:'y',label:'Y'}];assert.equal(defaultForm(rows,'y'),'y');assert.equal(defaultForm(rows,'gone'),'x');
+});
+test('Creator forms: malformed and duplicate hints fail closed',()=>{
+ for(const rows of [[{id:'x',label:'X',height:0}],[{id:'x',label:'X',hips:NaN}],[{id:'x',label:'X'},{id:'x',label:'Again'}]])assert.throws(()=>formsFor(withForms({human:rows}),'human'),/Invalid/);
+});
+test('Creator forms: both looks change primitives but never stats hair or colors',()=>{
+ for(const race of canon.ids('birth-race'))for(const job of canon.ids('birth-class')){const store=createCharacters({canon,storage:memory()}),appearance=appearanceOptions(canon,race).initial,d={race,class:job,appearance},before=JSON.stringify(d),a=store.figure({...d,form:'male'}),b=store.figure({...d,form:'female'});assert.notDeepEqual(a.pieces,b.pieces);assert.ok(a.body.height>b.body.height);assert.ok(a.proportions.shoulders>b.proportions.shoulders);assert.ok(a.proportions.hips<b.proportions.hips);assert.deepEqual(a.hair,b.hair);assert.deepEqual(a.appearance,b.appearance);assert.equal(JSON.stringify(d),before);const x=store.create('Aster',race,job,appearance,'male'),y=store.create('Briar',race,job,appearance,'female');assert.deepEqual(x.birthStats,y.birthStats);}
+});
+test('Creator forms: validated strings round trip and invalid saves never write',()=>{
+ const storage=memory(),store=createCharacters({canon,storage}),record=store.create('Aster','human','warrior',undefined,'female');assert.equal(record.form,'female');assert.deepEqual(createCharacters({canon,storage}).select(record.id),record);assert.equal(store.figure(record).form,'female');const raw=storage.getItem(CHARACTER_KEY);for(const form of ['unknown',null,42])assert.throws(()=>store.create('Briar','human','mage',undefined,form),/Choose/);assert.equal(storage.getItem(CHARACTER_KEY),raw);
+});
+test('Creator forms: old records default without a storage write',()=>{
+ const storage=memory(),store=createCharacters({canon,storage}),record=store.create('Aster','elf','mage');const old={...record};delete old.form;const raw=JSON.stringify({version:4,characters:[old]});storage.setItem(CHARACTER_KEY,raw);assert.equal(store.select(old.id).form,formsFor(canon,'elf')[0].id);assert.equal(storage.getItem(CHARACTER_KEY),raw);
+});
+test('Creator forms: screen one picker follows maker lists and base switching preserves dressing',t=>{
+ restore(t);const c=withForms({human:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}],orc:[{id:'only',label:'Only'}],elf:[],dwarf:[{id:'only',label:'Same'},{id:'b',label:'B'}]}),p=ui(c);const find=id=>p.nodes.find(n=>n.id==='character-'+id),set=(id,value)=>{const n=find(id);n.value=value;n.listeners.change();};
+ assert.deepEqual(find('sex').children.map(n=>n.value),['a','b','c']);set('sex','b');assert.equal(p.view.updates.at(-1).form,'b');const look=p.view.updates.at(-1).appearance;set('race','dwarf');assert.equal(find('sex').value,'b');set('race','orc');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'only');assert.equal(p.view.updates.at(-1).appearance.hair,look.hair);set('race','elf');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'');set('race','human');assert.equal(find('sex').value,'a');p.next();assert.equal(find('sex'),undefined);assert.ok(find('hair'));p.creator.dispose();
 });
