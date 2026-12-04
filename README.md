@@ -2409,3 +2409,9 @@ CI tests/*.test.js glob, not a separate dormant script. Raw GitHub Actions TAP i
 the execution evidence; browser editing is not local Node execution. Automated
 headless proof does not replace the owner's local walk, which is the true
 end-to-end test. These bootstrap/API/timing choices remain open to owner overrule.
+
+Census clarification after this leg: the repository contains 34 system modules.
+The unchanged default SaveGame manifest still has 25 saved authorities; opting in
+with withMovement adds the movement authority for 26 in that composed manifest.
+The two server census assertions now expect 34 modules without relaxing their
+25-default-authority or no-canon-write checks.
