@@ -1431,3 +1431,124 @@ from clone to tests to a running headless world, then open the commented
 ticks the world, observes the ordinary event and prints a SaveGame snapshot.
 This is a minimal composition of existing authorities, not shipped game canon,
 a rendered client or a change to the default manifest.
+
+## Measured online loopback journeys: 40 and 80 clients
+
+This section supersedes the earlier milestone's untested 30–40 player load
+statement only for the bounded workload below. It does not turn the existing
+40-client smoke proof into a production or Internet-scale guarantee.
+
+### Reproduce and inspect the evidence
+
+Run node loadtest/run.js 40 80 on Node 24, or dispatch
+[Player load benchmark](.github/workflows/loadtest.yml) from Actions on main.
+The new workflow is workflow_dispatch only, on ubuntu-latest / Node 24;
+load testing is not part of the push/daily suite. The manual workflow also runs
+the unchanged framework and private-server test commands, separately from the
+benchmark. The existing test.yml and all existing tests remain untouched.
+There are no new dependencies, production-code changes or performance gates.
+A green benchmark job means execution completed: inspect the failure counters,
+not just the badge. Observation deadlines (30 seconds) and process/job watchdogs
+bound failed runs; they are not latency pass/fail thresholds.
+
+Primary measured run: [December 3, 2026, run 2](https://github.com/ronkrelic/the-rpg-foundation/actions/runs/47239448779),
+harness revision 3d7b104. [Raw job logs](https://github.com/ronkrelic/the-rpg-foundation/commit/3d7b104d47e0413d87821736b88b0047b2ae360e/checks/144726940693/logs)
+contain CONDITIONS, readable phase summaries and complete LOADTEST_RESULT JSON,
+including every client's event/snapshot/close/refusal counts, every error,
+latency distributions and server RSS. Timings below are rounded to 3 decimals;
+memory is exact bytes. The run timestamp is December 4 UTC / December 3 EST.
+
+### Conditions, not a deployment claim
+
+Shared GitHub Actions runner: Ubuntu image ubuntu26, image version
+20261129.15.1; Linux 7.0.0-1020-azure; INTEL(R) XEON(R) PLATINUM 8573C;
+4 logical CPUs; 16,758,394,880 bytes RAM; Node v24.22.3.
+One server child process and a separate load-generator process share that runner.
+The server boots through openServer/openHttpServer on ephemeral IPv4 loopback.
+Each cohort starts a fresh process and private SQLite database; cleanup closes
+and removes it. Default libuv thread-pool configuration is unchanged.
+
+The real journey registers and logs in all players, creates valid named
+characters, binds them, opens concurrent authenticated RFC 6455 sockets, sends
+20 barrier rounds of one wish per connected player, receives ordered event
+streams, explicitly saves, and unbinds. The tiny game-authored policy mutates
+the existing entity population and broadcasts one committed receipt per birth;
+it is not a workload for all 33 systems. Final populations are 840 / 1,680
+entities respectively. The embedding authors a 10 ms tick interval; this is
+not a guaranteed real-time cadence. Server ticks observed: 169 / 274, applying
+800 / 1,600 wishes, with zero tick errors.
+
+No TLS, no Internet traffic, no rate limiter, no autosave, one world/process.
+Authorization: Bearer is sent in the node:http upgrade header, never a URL.
+The harness reuses the existing WebSocketConnection client codec, like the wire
+proof; it does not use the global native WebSocket constructor, whose
+browser-compatible API cannot set arbitrary Authorization headers. This is a
+native Node HTTP socket client, not an independent WebSocket implementation or
+a browser-credential solution. The native-browser Bearer limitation remains.
+
+### What happened
+
+All 40 and all 80 clients connected concurrently before wishes began. Each
+register, login, create, bind, connect (including first snapshot), save and unbind
+phase succeeded for every member, with zero failed operations. All 800 / 1,600
+wishes returned their own applied-event echo. Every client received one snapshot
+and all 800 / 1,600 ordered events (32,000 / 128,000 event deliveries).
+ReplicationReceiver checked each visible predecessor chain. Broadcast-drain
+observations succeeded for every client. There were zero receive/socket/cohort
+errors, refusals, unexpected closes or tick errors. Each client observed one
+expected close during unbind. These are observed outcomes, not resilience claims.
+
+| Phase | 40 successes/failures | 40 wall ms | 40 p95 ms | 80 successes/failures | 80 wall ms | 80 p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Register | 40/0 | 729.846 | 682.198 | 80/0 | 1319.190 | 1266.933 |
+| Login | 40/0 | 641.845 | 609.977 | 80/0 | 1291.335 | 1250.449 |
+| Character create | 40/0 | 103.855 | 94.984 | 80/0 | 201.896 | 190.287 |
+| Bind | 40/0 | 23.138 | 17.054 | 80/0 | 46.438 | 40.933 |
+| Connect + snapshot | 40/0 | 86.258 | 75.997 | 80/0 | 141.742 | 133.780 |
+| Wish applied echo | 800/0 | 731.691 | 47.653 | 1600/0 | 1437.486 | 68.826 |
+| Broadcast drain | 40/0 | 0.148 | 0.033 | 80/0 | 0.061 | 0.045 |
+| Save | 40/0 | 177.883 | 168.025 | 80/0 | 560.516 | 530.476 |
+| Unbind | 40/0 | 156.325 | 155.864 | 80/0 | 562.459 | 562.009 |
+
+Overall wall time, including boot and cleanup: 2,944.473 ms / 5,831.811 ms.
+Aggregate successful operation/observation checks: 1,120 / 2,240; failed: 0 / 0
+(these totals include the per-client broadcast-drain observations).
+Wish applied-echo throughput: 1,093.357 / 1,113.055 wishes/s over the short
+wish phases, not a sustained service rate. Wish RTT min/p50/p95/max ms:
+40 clients: 4.461 / 22.483 / 47.653 / 68.315;
+80 clients: 6.728 / 41.472 / 68.826 / 104.049.
+These timings include tick scheduling, broadcast work and the client's 2 ms
+observation polling, not just network latency. Phase wall time is concurrent
+batch duration, not a sum of per-operation latencies.
+
+| Server process RSS (bytes) | 40 clients | 80 clients |
+| --- | --- | --- |
+| Start, after imports and before server boot | 103165952 | 110444544 |
+| Peak, sampled every tick | 212447232 | 216207360 |
+| End, after server close | 212447232 | 216207360 |
+| OS process high-water RSS | 212447232 | 216207360 |
+
+The generator is excluded from these RSS figures. Sampling can miss short spikes;
+the OS high-water figure is also printed. No forced GC or leak/soak analysis was
+performed; retained end RSS is not evidence of a leak or of memory recovery.
+
+### Where it bent, and what remains unknown
+
+Doubling the cohort nearly doubled register/login wall time, increased wish
+p95 from 47.653 to 68.826 ms, and increased save wall time from 177.883 to
+560.516 ms (unbind also writes the whole world: 156.325 to 562.459 ms).
+Peak RSS rose from 212447232 to 216207360 bytes; starting RSS differed between
+fresh processes. These are observations, not attribution to a particular
+bottleneck. Scrypt queuing, growing snapshots, serial SQLite work and scheduling
+all belong to this workload; no profiling isolates their contributions.
+Nothing failed in these corrected short cohorts, but 80 is not a proven limit.
+No higher count, sustained/soak load, WAN/TLS latency, hostile traffic, reconnect
+storm, crash recovery, production game workload or multi-process scaling was
+measured. No production server code was tuned to improve the numbers.
+
+The [first harness run](https://github.com/ronkrelic/the-rpg-foundation/actions/runs/47239249998)
+registered/logged in 40 and 80 users but created zero characters: harness names
+contained digits and correctly received HTTP 409 under characterName's letter-only
+rules. That was a harness-input defect, not server collapse; only the harness
+names were corrected. Its green execution badge did not prove completed journeys.
+The real measurements above come from the corrected run, with every phase reached.
