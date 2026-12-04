@@ -3,7 +3,7 @@
  * The owner, not this process, reviews, commits and pushes the resulting diff.
  * @module server/canon-workshop
  */
-import { readFileSync, readdirSync, lstatSync, realpathSync, openSync, closeSync, writeSync, ftruncateSync, constants } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync, realpathSync, openSync, closeSync, writeSync, ftruncateSync, fstatSync, fsyncSync, constants } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadCanon } from '../src/storage/canon.js';
@@ -73,22 +73,30 @@ function target(base,path) {
  let current=home;
  for(const part of rel.split(sep)){current=resolve(current,part);const stat=lstatSync(current);if(stat.isSymbolicLink())refuse('Symlink canon path refused.');}
  const stat=lstatSync(full);if(!stat.isFile()||stat.nlink!==1)refuse('Canon target must be a regular unlinked file.');
- return full;
+ return {full,dev:stat.dev,ino:stat.ino};
+}
+function replaceBytes(fd,bytes){
+ let offset=0;while(offset<bytes.length){const n=writeSync(fd,bytes,offset,bytes.length-offset,offset);if(n<1)throw Error('Short canon write');offset+=n;}
+ ftruncateSync(fd,bytes.length);fsyncSync(fd);
 }
 export function writeCanonFiles(base,updates) {
  if(!updates||!Object.keys(updates).length||Object.keys(updates).some(name=>!CANON_FILES.includes(name)||typeof updates[name]!=='string'))refuse('Only allowlisted canon SQL filenames may be written.');
  const plan=[];
  for(const [name,text] of Object.entries(updates))for(const prefix of ['canon/','docs/runtime/canon/']){
-  const path=prefix+name,full=target(base,path),before=readFileSync(full);plan.push({path,full,before,after:Buffer.from(text)});
+  const path=prefix+name,info=target(base,path),before=readFileSync(info.full);plan.push({path,...info,before,after:Buffer.from(text)});
  }
  for(let i=0;i<plan.length;i+=2)if(!plan[i].before.equals(plan[i+1].before))refuse('Canon mirror mismatch. Repair and review before approval.');
  const changed=plan.filter(p=>!p.before.equals(p.after)),handles=[];
  try {
   // Open every target before changing any bytes. No file creation or arbitrary paths.
-  for(const p of changed)handles.push({...p,fd:openSync(p.full,constants.O_WRONLY|constants.O_NOFOLLOW)});
-  try {for(const p of handles){writeSync(p.fd,p.after,0,p.after.length,0);ftruncateSync(p.fd,p.after.length);}}
-  catch(error){for(const p of handles){try{writeSync(p.fd,p.before,0,p.before.length,0);ftruncateSync(p.fd,p.before.length);}catch{}}
-   throw new Error('Canon write failed; inspect both trees before retrying.',{cause:error});}
+  for(const p of changed){
+   const fd=openSync(p.full,constants.O_WRONLY|constants.O_NOFOLLOW);handles.push({...p,fd});
+   const stat=fstatSync(fd),current=target(base,p.path);
+   if(stat.dev!==p.dev||stat.ino!==p.ino||stat.nlink!==1||current.dev!==p.dev||current.ino!==p.ino||!readFileSync(p.full).equals(p.before))refuse('Canon target changed. Reload and review again.');
+  }
+  try {for(const p of handles){replaceBytes(p.fd,p.after);}}
+  catch(error){for(const p of handles){try{replaceBytes(p.fd,p.before);}catch{}}
+   refuse('Canon write failed; inspect '+changed.map(p=>p.path).join(', ')+' before retrying.');}
   for(const p of changed)if(!readFileSync(p.full).equals(p.after))throw new Error('Canon verification failed; inspect both trees.');
   return changed.map(p=>p.path);
  }finally{for(const p of handles)closeSync(p.fd);}
