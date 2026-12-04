@@ -2046,3 +2046,21 @@ and the touched native-control tests include purpose headers and intent comments
 The preview, storage and canon modules stay separate so makers can restyle the
 form without changing birth authority. Browser layout and native OS picker
 rendering are not claimed by the headless DOM seam.
+
+
+### Two-screen creator execution and documentation note
+
+The assembly suite executed 1,067 framework tests plus 87 server tests (1,154
+total, zero failures). Native-control regressions include explicit arrow gating,
+Back draft retention, live arithmetic and gear-to-native-picker access; the
+regular main workflow remains the final-HEAD gate. No canon, runtime mirrors,
+renderer bytes or server/framework sources changed in this redesign.
+
+Coverage pass: creator-ui.js, creator-flow.js, characters.js, style.css and the
+five touched creator/character test files carry purpose headers and inline
+intent comments. Existing birth.js, appearance.js, figure.js and figure-view.js
+were spot-checked: their headers explain the data/geometry/adapter boundaries.
+Thin spots outside this leg were deliberately left untouched: audio.js, world.js
+and menu.js have terse module summaries; app.js still has an old general audio
+header although its explicit disabled-pad switch is authoritative. These are
+documentation caveats, not a claim that all older client files are fully taught.
