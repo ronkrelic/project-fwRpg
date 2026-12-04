@@ -1,5 +1,5 @@
 /**
- * Stepped native-DOM lesson. The store owns canon/records, pure modules own
+ * Two-screen native-DOM lesson. Choices and dressing share one disposable preview. The store owns canon/records, pure modules own
  * composition, and injected createFigure owns GPU resources. No scene authority
  * or storage access hides in the form. Native controls keep keyboard semantics.
  * @module play/creator-ui
@@ -10,14 +10,14 @@ import { CREATOR_STEPS, CREATOR_SUCCESS, creatorStep, adjustmentWords } from './
 export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready,createFigure,onBack}) {
   const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
   const panel=(label,action,icon='back')=>{const b=el('button');b.type='button';decoratePanel(b,icon,label);b.addEventListener('click',action);return b;};
-  let step=0,view=null,draft;
+  let step=0,view=null,draft,chosenRace=false,chosenClass=false;
   const layout=el('div',null,'creator-layout'),figure=el('section',null,'creator-stage'),controls=el('section',null,'creator-controls');
   const canvas=el('canvas',null,'creator-figure');canvas.tabIndex=0;canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Character preview. Drag to rotate; Left and Right arrows rotate; Home faces front.');
   const hint=el('p','Drag to rotate. Arrow keys rotate; Home faces front. No idle motion.','character-hint');
-  figure.append(canvas,hint,panel('Face front',()=>view?.front()));layout.append(figure,controls);area.append(layout);
+  const ledger=el('div',null,'creator-ledger'),left=el('div',null,'creator-left'),arrows=el('nav',null,'creator-arrows');arrows.setAttribute('aria-label','Creator navigation');figure.append(canvas,hint,panel('Face front',()=>view?.front()));left.append(figure,ledger);layout.append(left,controls);area.append(layout,arrows);
   const feedback=el('p',null,'character-feedback');feedback.setAttribute('role','alert');area.append(feedback);
   const report=error=>{feedback.textContent=error.message;};
-  function update(){try{view.update(store.figure({...draft,class:step===0?null:draft.class}));feedback.textContent='';return true;}catch(error){report(error);return false;}}
+  function update(){try{view.update(store.figure({...draft,class:draft.class}));feedback.textContent='';return true;}catch(error){report(error);return false;}}
   function selector(label,rows,value,change){const wrap=el('div'),lab=el('label',label),select=el('select');select.id='character-'+label.toLowerCase();select.name=label.toLowerCase();select.required=true;lab.htmlFor=select.id;
     for(const row of rows){const option=el('option',row.label);option.value=row.id;select.append(option);}select.value=value;select.addEventListener('change',()=>change(select.value));wrap.append(lab,select);return {wrap,select};}
   function back(){const next=creatorStep(step,-1);if(next<0){onBack();return;}step=next;render();}
@@ -29,32 +29,44 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
     // Color focus/input snaps the visual to front. Leaving this group frees drag.
     field.addEventListener('focusin',()=>view.front(true));field.addEventListener('pointerdown',()=>view.front(true));
     field.addEventListener('focusout',event=>{if(!field.contains(event.relatedTarget))view.unlock();});
-    function set(value){try{const colors={...draft.appearance.colors,[part]:hexColor(value)};draft={...draft,appearance:appearanceRecord({...draft.appearance,colors})};picker.value=colors[part];hex.value=colors[part];hex.setCustomValidity('');update();for(const b of swatches.children)b.setAttribute('aria-pressed',String(b.dataset.color===colors[part]));}catch(error){hex.setCustomValidity(error.message);report(error);}}
+    function set(value){try{const colors={...draft.appearance.colors,[part]:hexColor(value)};draft={...draft,appearance:appearanceRecord({...draft.appearance,colors})};picker.value=colors[part];update();for(const b of swatches.children)b.setAttribute('aria-pressed',String(b.dataset.color===colors[part]));}catch(error){report(error);}}
     for(const value of (part==='skin'?look.skinSwatches:look.swatches)){const b=el('button');b.type='button';b.className='swatch';b.dataset.color=value;b.style.setProperty('--swatch',value);b.setAttribute('aria-label',part+' '+value);b.setAttribute('aria-pressed',String(draft.appearance.colors[part]===value));b.addEventListener('click',()=>set(value));swatches.append(b);}
     const picker=el('input');picker.type='color';picker.id='color-'+part;picker.value=draft.appearance.colors[part];picker.setAttribute('aria-label','Custom '+part+' color picker');picker.addEventListener('input',()=>set(picker.value));
-    const hex=el('input');hex.type='text';hex.value=draft.appearance.colors[part];hex.id='hex-'+part;hex.setAttribute('aria-label','Custom '+part+' hex');hex.maxLength=7;hex.addEventListener('input',()=>set(hex.value));
-    const custom=panel('Custom '+part,()=>{view.front(true);picker.click();},'gear');
-    field.append(swatches,custom,picker,hex);return field;}
-  function render(){controls.replaceChildren();feedback.textContent='';const model=store.options(),look=store.looks(draft.race),state=CREATOR_STEPS[step];title.textContent=state.title;copy.textContent=state.copy;document.body.dataset.creatorStep=String(step+1);
-    const heading=el('h3',state.title);heading.tabIndex=-1;controls.append(heading);
-    if(step<2){const kind=step===0?'race':'class';const pick=selector(step===0?'Race':'Class',step===0?model.races:model.classes,draft[kind],value=>{draft={...draft,[kind]:value};if(kind==='race'){const skin=store.looks(value).initial.colors.skin;draft={...draft,appearance:appearanceRecord({...draft.appearance,colors:{...draft.appearance.colors,skin}})};}render();});controls.append(pick.wrap,benefits(kind));
-      if(step===1)controls.append(el('p','Plain shirt, pants and shoes for every class. Class changes only the birth-stat ledger; no equipment is granted.','character-hint'));
-      const next=panel(step===0?'Next: Class':'Next: Name and dress',()=>{if(update()){step=creatorStep(step,1);render();}},'horizon');controls.append(next,panel('Back',back));update();pick.select.focus();
-    }else{
-      const form=el('form');form.noValidate=true;const label=el('label','Character name');label.htmlFor='character-name';const input=el('input');input.id='character-name';input.name='character-name';input.type='text';input.required=true;input.autocomplete='off';input.value=draft.name;input.setAttribute('aria-describedby','character-name-help');input.addEventListener('input',()=>{draft={...draft,name:input.value};});
+    // The native chooser is opened synchronously by a keyboard/pointer gear chip.
+    picker.hidden=true;
+    const custom=el('button','⚙','custom-swatch');custom.type='button';custom.setAttribute('aria-label','Custom '+part+' color');custom.addEventListener('click',()=>{view.front(true);picker.click();});swatches.append(custom);
+    field.append(swatches,picker);return field;}
+  /** Circular native buttons retain Enter/Space semantics; disabled is truly inert. */
+  function arrow(label,glyph,action,disabled=false){const b=el('button',glyph,'creator-arrow');b.type='button';b.setAttribute('aria-label',label);b.disabled=disabled;b.addEventListener('click',()=>{if(!b.disabled)action();});return b;}
+  function complete(){try{
+    if(!ready())throw new Error('The live demo world is unavailable. No character was created.');
+    if(!update())return;
+    const record=store.create(draft.name,draft.race,draft.class,draft.appearance);
+    const dialog=el('dialog',null,'creator-success'),done=panel('Return to Solo',()=>{dialog.close();onBirth(record);});
+    dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();onBirth(record);});dialog.append(el('h3','A new beginning'),el('p',CREATOR_SUCCESS),done);area.append(dialog);dialog.showModal();done.focus();
+  }catch(error){report(error);}}
+  /** Rebuild controls on screen changes only; input edits refresh the ledger in place. */
+  function render(){controls.replaceChildren();ledger.replaceChildren();arrows.replaceChildren();feedback.textContent='';const model=store.options(),look=store.looks(draft.race),state=CREATOR_STEPS[step];title.textContent=state.title;copy.textContent=state.copy;document.body.dataset.creatorStep=String(step+1);
+    const previous=arrow(step===0?'Back to Solo':'Back to choices','←',back);
+    if(step===0){
+      // A suggested silhouette is present immediately, but choices remain explicit.
+      const form=el('form');form.noValidate=true;const label=el('label','Character name');label.htmlFor='character-name';const input=el('input');input.id='character-name';input.name='character-name';input.type='text';input.required=true;input.autocomplete='off';input.value=draft.name;input.setAttribute('aria-describedby','character-name-help');
       const help=el('p','Use 2–32 letters, with internal spaces, apostrophes or hyphens; no digits.','character-hint');help.id='character-name-help';
-      form.append(el('p','Canon limit: '+store.limit()+' characters in this browser.','character-hint'),label,input,help,el('p','Race: '+draft.race+' · Class: '+draft.class,'character-hint'),table());
-      const hair=selector('Hair',look.hair,draft.appearance.hair,value=>{draft={...draft,appearance:appearanceRecord({...draft.appearance,hair:value})};update();});form.append(hair.wrap);
-      form.append(panel('Randomize look',()=>{draft=store.randomize({...draft,name:input.value});render();},'gear'));
+      const classWords=el('div',null,'class-benefits');
+      const refresh=()=>{ledger.replaceChildren(el('p',chosenRace?'Race adjustments':'Preview suggestion: '+draft.race+'. Choose a race to use it.','character-hint'),benefits('race'),table());classWords.replaceChildren(el('p','Class adjustments: plain clothes for every class; no equipment or gameplay effects are granted.','character-hint'),benefits('class'));update();};
+      const enabled=()=>{next.disabled=!(draft.name.trim()&&chosenRace&&chosenClass);};
+      function choose(kind,value){if(!value)return;draft={...draft,[kind]:value};if(kind==='race'){chosenRace=true;draft={...draft,appearance:appearanceRecord({...draft.appearance,colors:{...draft.appearance.colors,skin:store.looks(value).initial.colors.skin}})};}else chosenClass=true;refresh();enabled();}
+      const race=selector('Race',model.races,draft.race,value=>choose('race',value)),job=selector('Class',model.classes,draft.class,value=>choose('class',value));
+      for(const [pick,chosen]of [[race,chosenRace],[job,chosenClass]]){const placeholder=el('option','Choose…');placeholder.value='';placeholder.disabled=true;pick.select.prepend(placeholder);if(!chosen)pick.select.value='';}
+      const advance=()=>{if(next.disabled)return;try{store.checkName(input.value);if(!ready())throw new Error('The live demo world is unavailable. No character was created.');if(update()){step=creatorStep(step,1);render();}}catch(error){input.setAttribute('aria-invalid','true');report(error);input.focus();}};
+      const next=arrow('Next: Dressing room','→',advance,true);input.addEventListener('input',()=>{draft={...draft,name:input.value};input.removeAttribute('aria-invalid');enabled();});
+      form.addEventListener('submit',event=>{event.preventDefault();advance();});form.append(label,input,help,race.wrap,job.wrap,classWords,el('p','Canon limit: '+store.limit()+' characters in this browser.','character-hint'));controls.append(form);arrows.append(previous,next);refresh();enabled();input.focus();
+    }else{
+      const form=el('form');form.noValidate=true;
+      const top=el('div',null,'dressing-tools'),hair=selector('Hair',look.hair,draft.appearance.hair,value=>{draft={...draft,appearance:appearanceRecord({...draft.appearance,hair:value})};update();});
+      top.append(hair.wrap,panel('Randomize look',()=>{draft=store.randomize(draft);render();},'gear'));form.append(top,el('p',draft.name+' · '+draft.race+' · '+draft.class,'character-hint'));
       for(const part of COLOR_PARTS)form.append(colorControl(part,look));
-      const submit=panel('Create Character',()=>{},'quill');submit.type='submit';form.append(submit,panel('Back',back));controls.append(form);
-      form.addEventListener('submit',event=>{event.preventDefault();input.removeAttribute('aria-invalid');try{
-        if(!ready())throw new Error('The live demo world is unavailable. No character was created.');
-        if(!update())return;
-        const record=store.create(input.value,draft.race,draft.class,draft.appearance);
-        const dialog=el('dialog',null,'creator-success');const message=el('p',CREATOR_SUCCESS);const done=panel('Return to Solo',()=>{dialog.close();onBirth(record);},'back');dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();onBirth(record);});dialog.append(el('h3','A new beginning'),message,done);area.append(dialog);dialog.showModal();done.focus();
-      }catch(error){input.setAttribute('aria-invalid','true');report(error);input.focus();}});
-      update();input.focus();
+      form.addEventListener('submit',event=>{event.preventDefault();complete();});controls.append(form);arrows.append(previous,arrow('Create Character','→',complete));update();hair.select.focus();
     }
   }
   try{const model=store.options(),look=store.looks(model.races[0].id);draft={name:'',race:model.races[0].id,class:model.classes[0].id,appearance:look.initial};if(typeof createFigure!=='function')throw new Error('The procedural preview is unavailable. Creation is unavailable.');view=createFigure(canvas);document.body.classList.add('creator-open');render();}

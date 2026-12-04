@@ -72,7 +72,17 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
     try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 4, characters })); }
     catch { throw new Error('Browser character storage could not be written. No character was changed.'); }
   }
+  /** Reuse the creation law for a read-only choices-screen preflight. */
+  function checkName(value){
+      const name = characterName(value), records = list();
+      if (records.some(r => r.name.toLowerCase() === name.toLowerCase())) throw new Error('A character named “' + name + '” already exists in this browser.');
+      const cap = characterCap(canon);
+      if (records.length >= cap) throw new Error('This browser has reached its canon limit of ' + cap + ' characters. Remove a character before creating another.');
+
+      return name;
+  }
   return Object.freeze({
+    checkName,
     limit: () => characterCap(canon), list,
     options: () => birthOptions(canon),
     birth: (race, job) => birthComposition(canon, race, job),
@@ -80,11 +90,7 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
     figure: draft => composeFigure(draft, canon),
     randomize: (draft, random) => randomizeLook(draft, canon, random),
     create(value, race, job, appearance) {
-      const name = characterName(value), records = list();
-      if (records.some(r => r.name.toLowerCase() === name.toLowerCase())) throw new Error('A character named “' + name + '” already exists in this browser.');
-      const cap = characterCap(canon);
-      if (records.length >= cap) throw new Error('This browser has reached its canon limit of ' + cap + ' characters. Remove a character before creating another.');
-      const stats = birthStats(canon, race, job);
+      const name = checkName(value), records = list();      const stats = birthStats(canon, race, job);
       const look = offeredAppearance(canon, appearance ?? appearanceOptions(canon,race).initial,race);
       const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats, appearance: look });
       if (records.some(r => r.id === record.id)) throw new Error('Character identity collision. Nothing was changed.');

@@ -2012,3 +2012,37 @@ Revision execution note: the self-removing Actions assembly proved the README
 prefix, all unrelated canon lines, the serving mirror and protected boundaries,
 then ran the complete framework and server suites before committing this revision.
 The ordinary main-branch suite and Pages deployment verify the final published HEAD.
+
+
+## First Light — two-screen creator ruling
+
+The first example project is a maker lesson to open and change. Creation now has
+only **Choose your traveler** and **Dress your traveler**; the separate class
+step is removed. Choices keeps a small ornate primitive preview at the top left,
+real race adjustments and the compact Base/Race/Class/Birth ledger below it,
+and native name, race and class controls on the right. The first silhouette is
+a labelled suggestion, not a silently selected race. Class remains a stat label,
+not equipment. Every figure stays in plain shirt, pants and shoes.
+
+Circular native arrow buttons sit at the bottom corners. Choices Back returns
+to Solo; its forward arrow is disabled until a name and explicit race and class
+choices exist, then the unchanged name, duplicate and canon-cap laws preflight
+without saving. Dressing Back preserves the draft and returns to choices.
+The dressing forward arrow still saves to this browser and opens the existing
+honest success popup; its ultimate game-entry action remains deferred.
+
+Hair and Randomize look sit at the top of the dressing panel (a placement choice
+open to owner revision). Skin, hair, shirt, pants and shoes have compact canon-
+driven shelves with a gear chip last, opening the native color chooser. Hex text
+fields and preview bars are gone: the figure is the preview. Randomize changes
+only appearance, including skin drawn from the selected race shelf. There are
+no new canon rows or record changes: version 4 saves and untouched readable
+versions 1, 2 and 3 retain the earlier compatibility law. No gameplay or progress
+is saved, no account or cross-device sync exists, and the world does not yet
+show this person. Sound remains off for now. Live canon and byte pins stand.
+
+Documentation coverage for this leg: creator-ui, creator-flow, characters, CSS
+and the touched native-control tests include purpose headers and intent comments.
+The preview, storage and canon modules stay separate so makers can restyle the
+form without changing birth authority. Browser layout and native OS picker
+rendering are not claimed by the headless DOM seam.

@@ -1,3 +1,9 @@
+/**
+ * Headless lesson-layer regression coverage. Native-control seams model events
+ * and focus, not browser layout or GPU pixels; live browser checks cover those.
+ * @module tests/character-birth.test
+ */
+// Keep canon, compatibility and authority assertions independent of presentation.
 /** Canon-authored choices, open arithmetic, portable legacy data and native forms. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,20 +77,20 @@ import {nativeDocument,descendants,figureStub} from './creator-dom-helper.js';
 function renderCreate(policy){
  const doc=nativeDocument();globalThis.document=doc;const choices=doc.createElement('div'),copy=doc.createElement('p'),title=doc.createElement('h2');
  let born;createCharacterUI({store:store(memory(),policy),choices,copy,title,decoratePanel:(b,_i,label)=>{b.textContent=label;},onBirth:r=>{born=r;},ready:()=>true,createFigure:()=>figureStub(),onBack:()=>{}}).render('create');
- return {doc,choices,copy,get nodes(){return descendants(choices);},born:()=>born,next(){this.nodes.find(n=>n.tag==='button'&&n.textContent.startsWith('Next:')).click();}};
+ return {doc,choices,copy,get nodes(){return descendants(choices);},born:()=>born,next(){this.nodes.find(n=>n.attributes['aria-label']==='Next: Dressing room').click();}};
 }
 test('Character birth: native form reads edited canon options and displays changed arithmetic',async t=>{
   const prior=globalThis.document;t.after(()=>{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;});
   const c=await edited(t,"DELETE FROM canon_definition WHERE (kind='birth-stat' AND id='wisdom') OR (kind='birth-race' AND id='orc') OR (kind='birth-class' AND id='mage');");
   const ui=renderCreate(c),race=ui.nodes.find(n=>n.tag==='select');
-  assert.deepEqual(race.children.map(o=>o.value),c.ids('birth-race'));race.value='elf';race.listeners.change();ui.next();
-  const job=ui.nodes.find(n=>n.tag==='select');assert.deepEqual(job.children.map(o=>o.value),c.ids('birth-class'));job.value='rogue';job.listeners.change();ui.next();
+  assert.deepEqual(race.children.filter(o=>o.value).map(o=>o.value),c.ids('birth-race'));race.value='elf';race.listeners.change();
+  const job=ui.nodes.find(n=>n.id==='character-class');assert.deepEqual(job.children.filter(o=>o.value).map(o=>o.value),c.ids('birth-class'));job.value='rogue';job.listeners.change();
   const table=ui.nodes.find(n=>n.tag==='tbody');assert.equal(table.children.length,5);assert.equal(table.children.find(r=>r.children[0].textContent==='Agility').children.at(-1).textContent,'15');
 });
 test('Character birth: native labels focus and Enter submission preserve accessible keyboard behavior',()=>{
   const prior=globalThis.document;try{
-    const ui=renderCreate(canon);ui.next();ui.next();const input=ui.nodes.find(n=>n.tag==='input'),form=ui.nodes.find(n=>n.tag==='form');
-    assert.equal(ui.doc.activeElement,input);input.value='Aster';let prevented=false;form.listeners.submit({preventDefault(){prevented=true;}});
+    const ui=renderCreate(canon);const input=ui.nodes.find(n=>n.id==='character-name');assert.equal(ui.doc.activeElement,input);input.value='Aster';input.listeners.input();for(const [id,value]of [['race','human'],['class','mage']]){const pick=ui.nodes.find(n=>n.id==='character-'+id);pick.value=value;pick.listeners.change();}ui.next();const form=ui.nodes.find(n=>n.tag==='form');
+    assert.equal(ui.doc.activeElement.id,'character-hair');let prevented=false;form.listeners.submit({preventDefault(){prevented=true;}});
     assert.equal(prevented,true);assert.equal(ui.born(),undefined);ui.nodes.find(n=>n.tag==='button'&&n.textContent==='Return to Solo').click();assert.ok(ui.born().birthStats);
     for(const control of ui.nodes.filter(n=>['input','select'].includes(n.tag))){assert.ok(control.attributes['aria-label']||ui.nodes.some(n=>n.tag==='label'&&n.htmlFor===control.id));if(control.tag==='select'||control.id==='character-name')assert.equal(control.required,true);}
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}

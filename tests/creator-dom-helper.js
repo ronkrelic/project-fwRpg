@@ -1,3 +1,9 @@
+/**
+ * Headless lesson-layer regression coverage. Native-control seams model events
+ * and focus, not browser layout or GPU pixels; live browser checks cover those.
+ * @module tests/creator-dom-helper
+ */
+// Keep canon, compatibility and authority assertions independent of presentation.
 /** Dependency-free native-control seam. It models focus/events, not WebGL or browser layout. */
 export function nativeDocument(){
  const doc={activeElement:null};
@@ -7,7 +13,7 @@ export function nativeDocument(){
  setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];},
  addEventListener(k,f){this.listeners[k]=f;},removeEventListener(k){delete this.listeners[k];},
  focus(){doc.activeElement=this;},contains(n){return this===n||this.children.some(c=>c.contains(n));},
- remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);},click(){this.listeners.click?.({});},
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);},click(){this.clicked=true;if(!this.disabled)this.listeners.click?.({});},
  setCustomValidity(s){this.validationMessage=s;},reportValidity(){return !this.validationMessage;},showModal(){this.open=true;},close(){this.open=false;}});
  doc.body=doc.createElement('body');return doc;
 }
