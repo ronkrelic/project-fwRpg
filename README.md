@@ -1625,3 +1625,30 @@ or local assets fail, menus remain and the screen explicitly withdraws its live
 world claim. Background tabs pause advancement; visible-frame deltas are capped
 to avoid an elapsed-time jump. Nothing in src/, server/, canon/, the census or
 the two established CI workflows changed to make this picture possible.
+
+### Canon propagation law: live public truth (December 3, 2026)
+
+Public canon is LIVE, not baked into client JavaScript. On every page load,
+the actual LocalHost module initializes the unchanged production SQL canon
+loader: it fetches every schema-first public .sql file over HTTP from
+docs/runtime/canon/ on this same site and hands those sources to loadCanon.
+Normal HTTP semantics apply; no service worker, application cache or long-term
+canon cache is installed. The world uses the read-only canon that this load
+pulled. Offline play runs on whatever canon that load pulled; the next online
+page load takes the fresh public truth. No browser save or cold-remote offline
+launch is claimed.
+
+Whenever any authored canon file changes, its byte-pinned docs/runtime/canon/
+mirror MUST change in the same commit. There is no separate client build or
+embedded SQL catalog to regenerate: the exact-inventory/byte tests reject a
+served mirror that lags the repository. Ordinary Pages publication still has
+to finish before an updated file is available at the site. New canon domains
+also belong in the existing schema-first CANON_FILES list and its pinned Pages
+copy in that same commit.
+
+Only public canon crosses this boundary. Private server accounts, characters,
+credentials, saves and database files never cross to the client; server/ is not
+part of the Pages runtime mirror. The added live-canon test ties this rule to
+the real host/loader import chain, every SQL file and the absence of persistent
+client caches. Browser inspection must additionally confirm the actual HTTP
+requests; a source test alone is not an HTTP trace.
