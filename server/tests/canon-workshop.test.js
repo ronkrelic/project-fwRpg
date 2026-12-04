@@ -94,7 +94,7 @@ test('wiring HTTP: admin session required and validated approval writes only the
  const login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;
  assert.equal((await f.request('/admin/canon/draft','POST',data,token)).data.valid,true);assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
  const no=await f.request('/admin/canon/approve','POST',await draft(base,'creator-hair',v=>v.shape='not-a-recipe'),token);assert.equal(no.status,400);assert.match(no.data.error,/appearance/);
- await f.request('/register','POST',{username:'wiring-player',password:'long-test-password'});const player=await f.request('/login','POST',{username:'wiring-player',password:'long-test-password'});
+ assert.equal((await f.request('/register','POST',{username:'wiringplayer',password:'long-test-password'})).status,201);const player=await f.request('/login','POST',{username:'wiringplayer',password:'long-test-password'});assert.equal(player.status,200);
  assert.equal((await f.request('/admin/canon/approve','POST',data,player.data.token)).status,403);
  assert.equal((await f.request('/admin/canon/approve','POST',data,token,'https://untrusted.invalid')).status,403);
  const yes=await f.request('/admin/canon/approve','POST',data,token);assert.equal(yes.status,200);assert.deepEqual(yes.data.files,['canon/schema.sql','docs/runtime/canon/schema.sql']);
