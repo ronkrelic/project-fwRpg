@@ -16,17 +16,21 @@ export class LocalHost {
   get canon() { return sharedCanon; }
   #events; #savegame; #runner; #validate; #busy = false;
   /**
-   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?}.
+   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?}.
    * Validator receives a frozen wish at submission, returns boolean; false names
    * the refused operation in submit's receipt. Recheck time-sensitive permissions
    * in authored applyWish when desired. Without validator all valid data accepts.
    * @returns {LocalHost} Fresh session. @throws {TypeError} Invalid services.
    */
-  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null }) {
+  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if (validateWish !== null && typeof validateWish !== 'function') throw new TypeError('Wish validator must be a function');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
-    this.#runner = new TickRunner({ clock, applyWish, hooks });
+    // Optional authority scheduling only: authored applyWish still owns dispatch and
+    // authentication. Appending preserves the relative order of existing hooks.
+    if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
+    this.#runner = new TickRunner({ clock, applyWish,
+      hooks: movement === null ? hooks : [...hooks, () => movement.tick()] });
   }
   /**
    * @param {object} input Plain wish. @returns {object} Frozen acceptance receipt.
