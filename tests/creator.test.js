@@ -14,7 +14,7 @@ import {appearanceOptions,appearanceRecord,hexColor,randomizeLook} from '../docs
 import {composeFigure,BODY_RECIPES,KIT_RECIPES,figureYaw} from '../docs/play/figure.js';
 import {CREATOR_STEPS,CREATOR_SUCCESS,creatorStep,adjustmentWords} from '../docs/play/creator-flow.js';
 import {createCharacters,CHARACTER_KEY} from '../docs/play/characters.js';
-import {formsFor,defaultForm,offeredForm} from '../docs/play/forms.js';
+import {formsFor,defaultForm,offeredForm} from '../docs/play/creator-flow.js';
 import {createCreator} from '../docs/play/creator-ui.js';
 import {nativeDocument,descendants,figureStub} from './creator-dom-helper.js';
 const read=p=>readFile(new URL('../'+p,import.meta.url),'utf8');
@@ -53,7 +53,7 @@ test('Creator: version four appearance snapshots preserve untouched version one 
 });
 test('Creator: pure body and class recipes compose exact scaled primitive descriptions',()=>{
  assert.deepEqual(Object.fromEntries(Object.entries(BODY_RECIPES).map(([k,v])=>[k,[v.height,v.width]])),{human:[1.8,.58],orc:[2.15,.85],elf:[1.95,.43],dwarf:[1.45,.70]});
- for(const race of Object.keys(BODY_RECIPES))for(const job of Object.keys(KIT_RECIPES)){const d=composeFigure({...draft(),race,class:job},canon),h=BODY_RECIPES[race].height,w=BODY_RECIPES[race].width;assert.deepEqual(d.kit,[]);assert.deepEqual(d.kit,KIT_RECIPES[job]);assert.ok(!d.pieces.some(p=>/sword|shield|bow|hood|staff|robe|helmet|hair-cap/.test(p.id)));assert.deepEqual(d.pieces.find(p=>p.id==='shirt').args,[w*1.04/Math.SQRT2,w/Math.SQRT2,h*1.005*.29,4]);assert.equal(d.pieces.find(p=>p.id==='shirt').color,draft().appearance.colors.shirt);assert.ok(d.pieces.every(p=>['box','sphere','cylinder','cone','torus'].includes(p.geometry)));assert.deepEqual(JSON.parse(JSON.stringify(d)),d);}
+ for(const race of Object.keys(BODY_RECIPES))for(const job of Object.keys(KIT_RECIPES)){const d=composeFigure({...draft(),race,class:job},canon),h=BODY_RECIPES[race].height,w=BODY_RECIPES[race].width;assert.deepEqual(d.kit,[]);assert.deepEqual(d.kit,KIT_RECIPES[job]);assert.ok(!d.pieces.some(p=>/sword|shield|bow|hood|staff|robe|helmet|hair-cap/.test(p.id)));assert.deepEqual(d.pieces.find(p=>p.id==='shirt').args,[w*1.04/Math.SQRT2,w/Math.SQRT2,h*1.005*.29,4,1,false,Math.PI/4]);assert.equal(d.pieces.find(p=>p.id==='shirt').color,draft().appearance.colors.shirt);assert.ok(d.pieces.every(p=>['box','sphere','cylinder','cone','torus'].includes(p.geometry)));assert.deepEqual(JSON.parse(JSON.stringify(d)),d);}
  assert.ok(composeFigure({...draft(),race:'orc'},canon).pieces.some(p=>p.id==='tusk-1'));assert.ok(composeFigure({...draft(),race:'elf'},canon).pieces.some(p=>p.id==='ear-1'));assert.ok(composeFigure({...draft(),race:'dwarf'},canon).pieces.some(p=>p.id==='beard'));
  assert.deepEqual(composeFigure({...draft(),class:null},canon).kit,[]);assert.throws(()=>composeFigure({...draft(),race:'unknown'},canon),/no procedural/);assert.throws(()=>composeFigure({...draft(),class:'unknown'},canon),/no procedural/);
 });
@@ -106,5 +106,5 @@ test('Creator forms: old records default without a storage write',()=>{
 });
 test('Creator forms: screen one picker follows maker lists and base switching preserves dressing',t=>{
  restore(t);const c=withForms({human:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}],orc:[{id:'only',label:'Only'}],elf:[],dwarf:[{id:'only',label:'Same'},{id:'b',label:'B'}]}),p=ui(c);const find=id=>p.nodes.find(n=>n.id==='character-'+id),set=(id,value)=>{const n=find(id);n.value=value;n.listeners.change();};
- assert.deepEqual(find('sex').children.map(n=>n.value),['a','b','c']);set('sex','b');assert.equal(p.view.updates.at(-1).form,'b');const look=p.view.updates.at(-1).appearance;set('race','dwarf');assert.equal(find('sex').value,'b');set('race','orc');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'only');assert.equal(p.view.updates.at(-1).appearance.hair,look.hair);set('race','elf');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'');set('race','human');assert.equal(find('sex').value,'a');p.next();assert.equal(find('sex'),undefined);assert.ok(find('hair'));p.creator.dispose();
+ set('race','human');assert.deepEqual(find('sex').children.map(n=>n.value),['a','b','c']);set('sex','b');assert.equal(p.view.updates.at(-1).form,'b');const look=p.view.updates.at(-1).appearance;set('race','dwarf');assert.equal(find('sex').value,'b');set('race','orc');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'only');assert.equal(p.view.updates.at(-1).appearance.hair,look.hair);set('race','elf');assert.equal(find('sex'),undefined);assert.equal(p.view.updates.at(-1).form,'');set('race','human');assert.equal(find('sex').value,'a');p.next();assert.equal(find('sex'),undefined);assert.ok(find('hair'));p.creator.dispose();
 });

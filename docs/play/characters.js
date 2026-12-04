@@ -7,7 +7,7 @@
  */
 import { birthOptions, birthComposition, birthStats } from './birth.js';
 import { historicalAppearance, appearanceOptions, offeredAppearance, randomizeLook } from './appearance.js';
-import { formsFor, defaultForm, offeredForm } from './forms.js';
+import { formsFor, defaultForm, offeredForm } from './creator-flow.js';
 import { composeFigure } from './figure.js';
 export const CHARACTER_KEY = 'the-rpg-foundation:solo-characters:v1';
 /** Read the authored policy with no JavaScript fallback or second default. */
@@ -69,7 +69,7 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
       if (new Set(records.map(r => r.id)).size !== records.length || new Set(records.map(r => r.name.toLowerCase())).size !== records.length) throw new Error();
       if (data.version < 4 && records.some(record => record.appearance && 'skin' in record.appearance.colors)) throw new Error();
       return records.map(record=>{
-        if(!record.race || 'form' in record)return record;
+        if(!record.race || 'form' in record || !canon.has('birth-race',record.race))return record;
         const form=canon.has('birth-race',record.race)?defaultForm(formsFor(canon,record.race)):'';
         return Object.freeze({...record,form});
       });

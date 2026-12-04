@@ -6,7 +6,7 @@
  * honestly rather than silently painting another race. Units are arbitrary.
  * @module play/figure
  */
-import { formsFor, offeredForm } from './forms.js';
+import { formsFor, offeredForm } from './creator-flow.js';
 import { appearanceOptions, offeredAppearance } from './appearance.js';
 export const BODY_RECIPES = Object.freeze({
   human: Object.freeze({ height:1.8, width:0.58, feature:'plain' }),
@@ -44,7 +44,7 @@ export function composeFigure(draft, canon) {
     add('arm-'+side,'cylinder',[w*.14,w*.12,h*.30,6],[side*w*.66*shoulders,h*.54,0],c.shirt,[1,1,1],[0,0,side*.12]);
     add('hand-'+side,'sphere',[w*.145,6,4],[side*w*.70*shoulders,h*.37,0],skin);
   }
-  add('shirt','cylinder',[w*shoulders/Math.SQRT2,w*hips/Math.SQRT2,h*.29,4],[0,h*.57,0],c.shirt,[1,1,.49],[0,Math.PI/4,0]);
+  add('shirt','cylinder',[w*shoulders/Math.SQRT2,w*hips/Math.SQRT2,h*.29,4,1,false,Math.PI/4],[0,h*.57,0],c.shirt,[1,1,.49]);
   add('neck','cylinder',[w*.15,w*.17,h*.08,6],[0,h*.755,0],skin);
   add('head','sphere',[1,8,6],[0,h*.86,0],skin,[w*.36,h*.105,w*.33]);
   for(const side of [-1,1]) add('eye-'+side,'sphere',[w*.035,5,4],[side*w*.12,h*.88,w*.30],'#111111');

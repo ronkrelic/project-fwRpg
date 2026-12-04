@@ -96,7 +96,7 @@ test('Solo characters: native form, saved list and removal confirmation tell the
   assert.match(CHARACTER_COPY.empty,/No characters.*Create Character now saves a name/);
   assert.match(CHARACTER_COPY.remove,/cannot be undone/);
   const ui=await read('docs/play/character-ui.js')+await read('docs/play/creator-ui.js'),app=await read('docs/play/app.js');
-  for(const fragment of ["el('form')","el('label'","el('input')","input.focus()","event.preventDefault()","store.create(draft.name,draft.race,draft.class,draft.appearance)","store.select(record.id)","store.remove(record.id)","'Cancel'","'role', 'alert'","time.dateTime = record.createdAt"])assert.ok(ui.includes(fragment),fragment);
+  for(const fragment of ["el('form')","el('label'","el('input')","input.focus()","event.preventDefault()","store.create(draft.name,draft.race,draft.class,draft.appearance,draft.form)","store.select(record.id)","store.remove(record.id)","'Cancel'","'role', 'alert'","time.dateTime = record.createdAt"])assert.ok(ui.includes(fragment),fragment);
   assert.ok(app.includes("if (action === 'new-game') { if (world) menu('create'); return; }"));
   assert.ok(app.includes('restart(record)'));assert.ok(app.includes("import('../runtime/src/storage/default-canon.js')"));
   assert.doesNotMatch(ui,/innerHTML|localStorage/);

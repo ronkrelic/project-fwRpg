@@ -4,7 +4,7 @@
  * or storage access hides in the form. Native controls keep keyboard semantics.
  * @module play/creator-ui
  */
-import { defaultForm } from './forms.js';
+import { defaultForm } from './creator-flow.js';
 import { COLOR_PARTS, hexColor, appearanceRecord } from './appearance.js';
 import { CREATOR_STEPS, CREATOR_SUCCESS, creatorStep, adjustmentWords } from './creator-flow.js';
 /** Compose one disposable creator; leaving its menu releases the figure context. */
