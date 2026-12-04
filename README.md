@@ -2161,3 +2161,62 @@ paths execute in the server tests. The owner’s browser/local-network permissio
 and actual local server are not available in this build environment, so that
 end-to-end browser step remains for the owner’s local walk. No future SQL writer,
 real deployment administration or playable world is claimed.
+
+## Admin approval wiring — December 4, 2026
+
+Approve is wired for the seven existing draft areas: stat bases, race adjustments,
+class adjustments, character slots, curated swatches, race skin palettes and hair
+styles. Initial clothing colors and world-canon inspectors remain read-only;
+other planned control shelves remain honest shelves. No visual redesign is made.
+
+Run locally with Node 24.x, from the repository root:
+
+```sh
+NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+```
+
+Use the admin panel's explicit Server API origin `http://127.0.0.1:8787`.
+The disposable private database remains `server/data/workshop-dev.sqlite`.
+The strictly development-only `tAdmin` / `admin` seed is unchanged.
+Every `/admin/canon` route requires an authenticated admin session, development
+or test mode, `RPG_DEV_ADMIN=1`, a loopback bind and a loopback socket peer.
+Outside these development conditions it returns 404. Existing origin allowlisting,
+Bearer authentication and session expiry still apply; no cookies are introduced.
+
+GET `/admin/canon` advertises the guarded writer. POST `/admin/canon/draft`
+validates a non-empty batch without writing. POST `/admin/canon/approve`
+revalidates old/new rows against current disk canon and live birth/appearance
+validators, then rewrites the literal SQL inserts in `canon/schema.sql` and its
+byte-identical `docs/runtime/canon/schema.sql` mirror. It preserves other SQL,
+rejects stale drafts, malformed shapes, unknown rows, unsafe integers and sums,
+invalid palettes/recipes, and character-slot values outside 1–3. Submitted SQL,
+paths and filenames are not accepted. The writer rejects symlinks, hardlinks,
+unknown filenames and pre-existing mirror mismatches. All nine canon files are
+loaded to validate the candidate; only the current seven dial kinds are editable.
+
+Success lists the exact changed files. The panel NEVER commits or pushes.
+The owner reviews the working-tree diff in GitHub Desktop and commits canon and
+mirror together: the human is the commit gate. The running server keeps its
+startup canon: restart it to use approved values. Browser canon loads explicitly
+use no-store; there is no service worker or durable canon cache added here.
+
+Approve requires genuine changed drafts plus a live, guarded server connection.
+The client checks capability on connect, every five seconds and again on submit;
+network loss cannot be detected instantaneously. Failed checks disable approval,
+and server rejection reasons are shown as plain text. An interrupted approval is
+never automatically retried: inspect the local diff before manually retrying.
+Hosted Pages alone cannot write files. Drafts remain memory-only until approval.
+
+Implementation decisions for owner overrule: reuse the existing portable
+birth/appearance validators without editing the creator screens; retain all
+current row/array shapes (no add/remove); cap the admin slot dial at 3 without
+changing the production slot API; serialize approvals and reject stale data.
+The paired writes are not a filesystem transaction: targets are all preflighted
+and opened first, with best-effort restoration on write failure. Back up/review
+the tree after disk failure; cross-process external editors must not race approval.
+
+CI (Node 24.x, raw TAP) executes draft accept/reject, guard, HTTP/session, safe-path,
+byte-identical mirror, fresh-process startup and stubbed-client submission tests.
+CI proves the API and writer; the owner's Pages-to-local browser walk on the
+owner's machine remains the true end-to-end acceptance test. No Codespace,
+launcher split, examples, First Light or creator-screen edits are part of this leg.
