@@ -104,7 +104,7 @@ test('one door: default fresh persistent DB, canon, bearer auth, binding and shu
   assert.equal(binding.status, 200);
   f.live.wire.host.submit({ operation: 'birth' });
   await f.restart(); // close must drain the pending birth before saving.
-  assert.equal(f.live.wire.host.snapshot().entities.records.length, 2);
+  assert.equal(f.live.wire.host.snapshot().authorities.entities.records.length, 2);
   assert.equal((await f.api('/session', 'GET', null, login.data.token)).status, 401);
   login = await f.api('/login', 'POST', { username: 'player', password: 'a-long-test-password' });
   const rebound = await f.api('/play/bind', 'POST', { characterId: character.data.character.id }, login.data.token);
@@ -118,10 +118,10 @@ test('one door: disposable flag retains non-interactive workshop and separate sc
   assert.equal(existsSync(join(f.root, 'server/data/workshop-dev.sqlite')), true);
   assert.equal(existsSync(join(f.root, 'server/data/local-world.sqlite')), false);
   assert.equal(f.live.wire.host.submit({ operation: 'birth' }).accepted, false);
-  assert.equal(f.live.wire.host.tick(0), 0); assert.deepEqual(f.live.wire.host.snapshot().entities.records, []);
+  assert.equal(f.live.wire.host.tick(0), 0); assert.deepEqual(f.live.wire.host.snapshot().authorities.entities.records, []);
   const login = await f.api('/admin/login', 'POST', { username: 'tAdmin', password: 'admin' });
   assert.equal(login.status, 200); await f.restart();
-  assert.deepEqual(f.live.wire.host.snapshot().entities.records, []);
+  assert.deepEqual(f.live.wire.host.snapshot().authorities.entities.records, []);
 });
 test('one door: production HTTP canon stays 404 and non-loopback workshop stays disabled', async t => {
   const root = tree(t), previous = process.env.NODE_ENV;
@@ -165,6 +165,6 @@ test('one door: SIGTERM CLI shutdown persists a fresh real world and exits clean
   assert.deepEqual(readdirSync(join(root, 'server/data')).filter(name => name.endsWith('.sqlite')), ['local-world.sqlite']);
   const { openServer } = await import(pathToFileURL(join(root, 'server/index.js')));
   const server = openServer('local-world.sqlite');
-  try { assert.deepEqual(server.ledger.readWorldSave().entities.records, []); } finally { server.close(); }
+  try { assert.deepEqual(server.ledger.readWorldSave().authorities.entities.records, []); } finally { server.close(); }
   t.diagnostic(output.trim());
 });

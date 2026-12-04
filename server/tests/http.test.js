@@ -170,7 +170,7 @@ test('wire world: real host session shared snapshot mutation save unbind rebind 
   wa.send({ operation: 'birth', character: ea });
   await until(() => f.wire.host.tick(0) === 1);
   const expected = f.wire.host.snapshot();
-  assert.equal(expected.entities.records.length, 3);
+  assert.equal(expected.authorities.entities.records.length, 3);
   assert.equal((await f.api('/play/save', 'POST', undefined, a.token)).status, 200);
   assert.deepEqual(f.s.ledger.readWorldSave(), expected);
   assert.equal(f.s.characters.load(a.account.id, ca.id), null);
@@ -209,7 +209,7 @@ test('wire shutdown: accepted work drains and world persists without explicit sa
   const f = await fixture(t);
   f.wire.host.submit({ operation: 'birth' });
   await f.restart();
-  assert.equal(f.wire.host.snapshot().entities.records[0].kind, 'visited');
+  assert.equal(f.wire.host.snapshot().authorities.entities.records[0].kind, 'visited');
 });
 
 test('wire admin: interactive first bootstrap separate credentials sessions no characters', async t => {

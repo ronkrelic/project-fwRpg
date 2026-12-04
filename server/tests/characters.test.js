@@ -108,20 +108,20 @@ test('character ledger: all 25 opaque authority snapshots survive close and reop
   const before = game.save();
   assert.equal(f.s.characters.save(f.a, row.id, game), true);
   const s = f.reopen(), after = s.characters.load(f.a, row.id);
-  assert.deepEqual(after, before); assert.equal(Object.keys(after).length, 25);
-  assert.deepEqual(s.characters.restore(f.a, row.id, game), before);
+  assert.deepEqual(after, before); assert.equal(Object.keys(after.authorities).length, 25);
+  assert.deepEqual(s.characters.restore(f.a, row.id, game), before.authorities);
   assert.deepEqual(s.characters.getById(f.a, row.id), row);
 });
 test('character ledger: save and load detach every nested record', async t => {
   const f = await fixture(t), row = f.s.characters.create(f.a, 'Detached'), { state, game } = opaqueGame();
   f.s.characters.save(f.a, row.id, game); const before = f.s.characters.load(f.a, row.id);
-  state.items.cargo.push('live change'); const read = f.s.characters.load(f.a, row.id); read.stats.cargo.push('reader change');
+  state.items.cargo.push('live change'); const read = f.s.characters.load(f.a, row.id); read.authorities.stats.cargo.push('reader change');
   assert.deepEqual(f.s.characters.load(f.a, row.id), before);
 });
 test('character ledger: real 25-authority SaveGame restores fresh composed systems', async t => {
   const f = await fixture(t), row = f.s.characters.create(f.a, 'Composed');
   const world = characterWorld(); world.items.add('potion', 2); world.items.setCurrency('gold', 73);
-  const before = world.coordinator.save(); assert.equal(Object.keys(before).length, 25);
+  const before = world.coordinator.save(); assert.equal(Object.keys(before.authorities).length, 25);
   f.s.characters.save(f.a, row.id, world.coordinator); f.reopen();
   assert.deepEqual(f.s.characters.load(f.a, row.id), before);
   const fresh = characterWorld();
