@@ -10,6 +10,7 @@ import { mkdirSync, realpathSync, lstatSync, readFileSync, chmodSync } from 'nod
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { assertLedger } from './ledger.js';
+import { characterCap, publicCanon } from './character-policy.js';
 
 const directory = fileURLToPath(new URL('./data', import.meta.url));
 const schema = readFileSync(new URL('./sql/accounts.sql', import.meta.url), 'utf8');
@@ -17,7 +18,7 @@ const characterSchema = readFileSync(new URL('./sql/characters.sql', import.meta
 const wireSchema = readFileSync(new URL('./sql/wire.sql', import.meta.url), 'utf8');
 const columns = ['id', 'username', 'created_at', 'credential_salt', 'credential_hash'];
 /** Open runtime state at startup, initialize hand-authored schema, return a ledger. */
-export function openPrivateLedger(filename = 'private.sqlite') {
+export function openPrivateLedger(filename = 'private.sqlite', { canon = publicCanon } = {}) {
   if (typeof filename !== 'string' || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.sqlite$/.test(filename)) {
     throw new TypeError('Private database requires a basename ending in .sqlite');
   }
@@ -31,7 +32,15 @@ export function openPrivateLedger(filename = 'private.sqlite') {
   }
   const db = new DatabaseSync(path);
   chmodSync(path, 0o600);
-  try { db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema); db.exec(characterSchema); db.exec(wireSchema);
+  try {
+    // The SQL guard calls the same read-only policy as the service, including on
+    // direct ledger inserts. Missing functions on an unmanaged connection deny writes.
+    db.function('character_slots', () => characterCap(canon));
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); db.exec(schema);
+    db.exec('BEGIN IMMEDIATE');
+    try { db.exec(characterSchema); db.exec('COMMIT'); }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+    db.exec(wireSchema);
     // Legacy wire databases enforced one admin total. Rebuild only that private
     // table, preserving credentials and the unique first-bootstrap marker.
     if (db.prepare('PRAGMA table_info(admin_accounts)').all().some(c => c.name === 'singleton' && c.notnull)) {

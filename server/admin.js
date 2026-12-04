@@ -6,6 +6,7 @@
 import { createInterface, emitKeypressEvents } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { createAccounts } from './accounts.js';
+import { devAdminEnabled, seedTemporaryAdmin, authenticateTemporaryAdmin } from './dev-admin.js';
 
 /** Read a secret without echo; always restore terminal mode on every exit. */
 function password(input, output) {
@@ -42,7 +43,10 @@ export const operatorTerminal = Object.freeze({
   }
 });
 /** Separate credentials; the immutable bootstrap marker is the only admin-minting power. */
-export async function initializeAdmin(ledger, terminal = operatorTerminal) {
+export async function initializeAdmin(ledger, terminal = operatorTerminal, { env = process.env } = {}) {
+  // Capture startup configuration, not mutable request data. Disabled by default.
+  const dev = Object.freeze({ NODE_ENV: env.NODE_ENV, RPG_DEV_ADMIN: env.RPG_DEV_ADMIN });
+  if (devAdminEnabled(dev)) await seedTemporaryAdmin(ledger, dev);
   /** Reuse scrypt without ever routing credentials through the player table. */
   function accounts(insert) {
     const adapter = { ...ledger,
@@ -64,7 +68,7 @@ export async function initializeAdmin(ledger, terminal = operatorTerminal) {
   const identity = account => account && Object.freeze({ ...account,
     isFounder: ledger.getAdmin(account.id)?.singleton === 1 });
   return Object.freeze({
-    authenticate: async (username, password) => identity(await bootstrap.authenticate(username, password)),
+    authenticate: async (username, password) => identity(await authenticateTemporaryAdmin(ledger, username, password, dev) ?? await bootstrap.authenticate(username, password)),
     getById: id => identity(bootstrap.getById(id)),
     async register(username, password, founderId, authorize) {
       // Recheck authorization after scrypt, immediately before the atomic insert.

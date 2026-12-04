@@ -8,10 +8,12 @@ CREATE TABLE IF NOT EXISTS characters (
   created_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS characters_by_account ON characters(account_id, id);
--- Enforce the owner's three-character limit even across concurrent connections.
-CREATE TRIGGER IF NOT EXISTS characters_cap BEFORE INSERT ON characters
-WHEN (SELECT count(*) FROM characters WHERE account_id = NEW.account_id) >= 3
-BEGIN SELECT RAISE(ABORT, 'Character limit is 3 per account'); END;
+-- Migrate the legacy literal cap; every connection supplies the public-canon reader.
+-- Replacing the trigger is atomic; existing identities and saves are never touched.
+DROP TRIGGER IF EXISTS characters_cap;
+CREATE TRIGGER characters_cap BEFORE INSERT ON characters
+WHEN (SELECT count(*) FROM characters WHERE account_id = NEW.account_id) >= character_slots()
+BEGIN SELECT RAISE(ABORT, 'Character limit is ' || CAST(character_slots() AS INTEGER) || ' per account'); END;
 CREATE TABLE IF NOT EXISTS character_saves (
   character_id TEXT PRIMARY KEY NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   data TEXT NOT NULL CHECK(json_valid(data))

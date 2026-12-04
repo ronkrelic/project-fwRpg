@@ -1765,3 +1765,68 @@ browser record. Cancel leaves it intact. There is no cross-device save, account,
 server sync, file export, playable campaign or saved gameplay progress yet.
 Audio remains gesture-gated, assets and SQL stay same-origin, and the renderer
 fence, byte-pinned mirrors and append-only documentation laws remain in force.
+
+
+## Backend tie-up: one public cap and a temporary local founder
+
+The server now reads character-slots/default.default through the unchanged
+production SQL canon loader, just as solo does. There is no server-side numeric
+fallback. openServer(filename, {canon}) passes the same read-only facade to the
+character service and private SQLite adapter; the option is a trusted composition
+and test seam, never a request field. Normal startup uses the shared public canon.
+Canon is loaded when the Node process imports the production loader: restart the
+server after a canon deployment. The browser continues pulling canon on each load.
+No canon bytes or byte-pinned serving copies changed in this backend leg.
+
+Both creation boundaries enforce that value: the synchronous account service and
+the SQLite BEFORE INSERT trigger. Every managed connection registers a
+character_slots() SQL function that reads the same canon policy. Startup replaces
+the old literal-cap trigger atomically, without rewriting any character or save.
+An unmanaged connection lacking that function fails closed on insertion. Missing,
+zero, negative, fractional or malformed policy refuses new characters, never
+invents a default. Reducing the cap retains existing identities and opaque saves;
+new creation stays refused until the account has fewer characters than the cap.
+Names, global uniqueness, sessions and the public wire API remain unchanged.
+
+### TEMPORARY dev-only tAdmin fixture — remove before shipping an example server
+
+There was no existing development-mode convention. Admin startup now has an
+explicit double opt-in: set NODE_ENV=development (or test) AND RPG_DEV_ADMIN=1
+in the environment of the embedding Node process. For example, prefix the
+existing server-entry invocation with NODE_ENV=development RPG_DEV_ADMIN=1.
+The normal openServer/openHttpServer composition remains the same: the asynchronous
+openHttpServer admin initialization seeds before the interactive bootstrap, so no
+terminal ritual is needed. openServer alone is headless and does not initialize
+any admin; trusted headless tests can await initializeAdmin(ledger) explicitly.
+No CLI entry point, running public backend or account service was invented here.
+
+With both switches, an empty admin database gets temporary founder login tAdmin,
+password admin. Usernames use the existing lowercase canonical storage (tadmin);
+login is case-insensitive. It is an admin, not a player account. Its credential is
+salted and scrypt-hashed normally, never stored as plaintext. The short-password
+exception is confined to this exact guarded founder and its persisted hash:
+ordinary player and additional-admin passwords still require 8–1024 UTF-8 bytes.
+Existing admin populations are skipped, never duplicated, overwritten or hijacked,
+even if their founder is already named tAdmin. Concurrent initializers recheck
+inside the SQLite transaction after hashing. Repeated starts keep the same ID.
+
+Without RPG_DEV_ADMIN=1 there is no seed and no short-password exception. Setting
+that flag with NODE_ENV missing, production, or anything except development/test
+aborts admin startup. Configuration is captured at startup; restart to change it.
+The founder marker remains immutable and unique. Disabling the guard does NOT
+delete a persisted tAdmin founder: its weak login is denied on the next startup,
+but the row remains and prevents a new founder bootstrap. Use a disposable local
+database; retire/reset that development database deliberately, not automatically.
+If an actual deployment is MISCONFIGURED with both development switches, the
+known admin password WILL work there and grants founder privileges. This guard
+cannot recognize a real deployment falsely labelled development: never enable
+these switches on a real/shared deployment or expose the test database publicly.
+
+To remove this temporary fixture, delete server/dev-admin.js and its explicit
+imports/startup/authentication hooks in server/admin.js, plus the associated tests;
+normal interactive bootstrap and normal password policy remain independent.
+The seed is local development plumbing, not a backdoor enabled by default.
+Executing server proofs vary actual loaded SQL to 1 and 4, exercise direct ledger
+and multi-connection limits, invalid-policy refusal, retained saves, legacy-trigger
+migration, both dev modes, disabled/production guards, founder preservation,
+concurrent seeding, normal password rules, and the real HTTP login/session route.

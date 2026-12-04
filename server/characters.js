@@ -5,6 +5,7 @@
  * @module server/characters
  */
 import { randomUUID } from 'node:crypto';
+import { characterCap, publicCanon } from './character-policy.js';
 
 /** Mechanical name rules, distinct from usernames; uniqueness scope is world policy. */
 export function characterName(value) {
@@ -17,8 +18,8 @@ export function characterName(value) {
 }
 const publicCharacter = row => row ? Object.freeze({ id: row.id, accountId: row.account_id,
   displayName: row.display_name, canonicalName: row.canonical_name, createdAt: row.created_at }) : null;
-/** Pure synchronous service. Cap 3 and global names are explicit owner rulings. */
-export function createCharacters(ledger, { now = () => new Date().toISOString(), id = randomUUID } = {}) {
+/** Pure synchronous service. Canon owns the cap; global names remain unique. */
+export function createCharacters(ledger, { now = () => new Date().toISOString(), id = randomUUID, canon = publicCanon } = {}) {
   const owned = (accountId, characterId) => ledger.getCharacter(accountId, characterId);
   return Object.freeze({
     /** Register under an existing account; no authority state is synthesized. */
@@ -26,7 +27,8 @@ export function createCharacters(ledger, { now = () => new Date().toISOString(),
       const normalized = characterName(name);
       return ledger.transaction(tx => {
         if (!tx.get('account', accountId)) throw new Error('Account not found');
-        if (tx.listCharacters(accountId).length >= 3) throw new Error('Character limit is 3 per account');
+        const cap = characterCap(canon);
+        if (tx.listCharacters(accountId).length >= cap) throw new Error('Character limit is ' + cap + ' per account');
         try { return publicCharacter(tx.createCharacter(accountId, { id: id(), display_name: normalized.display,
           canonical_name: normalized.canonical, created_at: now() })); }
         catch (error) {
