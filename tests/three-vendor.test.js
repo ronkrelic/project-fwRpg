@@ -1,7 +1,7 @@
 /**
- * Shelf-only three.js provenance, executable integrity and dependency boundaries.
+ * three.js provenance, executable integrity and deliberately narrow client boundary.
  * Hashes describe unmodified files from the official three@0.187.0 npm tarball;
- * this test is deliberately the only importer, not a rendering composition root.
+ * First Light is the sole rendering composition root; the framework stays headless.
  * @module tests/three-vendor
  */
 import test from 'node:test';
@@ -18,7 +18,7 @@ const pinned = [
 
 /**
  * Conservatively reject renderer references, including non-import page wiring.
- * Comments count too: src/server/docs must not reference this shelf yet.
+ * Comments count too outside the sanctioned client and exact-byte renderer mirror.
  * This literal scanner follows the existing canon fence convention, not a JS
  * parser: generated/encoded or deliberately obfuscated references are not proved.
  * @param {string} source text to inspect
@@ -26,6 +26,13 @@ const pinned = [
  */
 function referencesThree(source) {
   return /\bvendor[\\/]+three\b|\bthree\.js\b|\bthree\.(?:core|module|webgpu(?:\.nodes)?|tsl)\.(?:min\.)?js\b|['"`]three(?:['"`/])|\bTHREE\b|\bnpm[:/]three(?:@|\/)/.test(source);
+}
+
+// Only client code may wire the renderer. The inert mirror is separately byte-pinned.
+const rendererMirror = new Set(['LICENSE', 'NOTICE.md', 'build/three.module.js', 'build/three.core.js'].map(p => 'docs/vendor/three/' + p));
+function violatesFence(path, source) {
+  const client = path.startsWith('docs/play/') && !path.split('/').some(p => p === '..' || p === '.');
+  return !client && !rendererMirror.has(path) && referencesThree(source);
 }
 
 /**
@@ -105,12 +112,13 @@ test('three fence: ordinary headless text and the existing SQLite adapter are al
   ]) assert.equal(referencesThree(source), false, source);
 });
 
-test('three fence: every src, server and docs file is renderer-free', async () => {
+test('three fence: every src, server and docs file respects the sole rendered client', async () => {
   for (const folder of ['src', 'server', 'docs']) {
     const files = await filesBelow(new URL('../' + folder + '/', import.meta.url));
     assert.ok(files.length > 0, folder + ' must really be scanned');
     for (const url of files) {
-      assert.equal(referencesThree(await readFile(url, 'utf8')), false, url.pathname);
+      const path = url.pathname.slice(new URL('../', import.meta.url).pathname.length);
+      assert.equal(violatesFence(path, await readFile(url, 'utf8')), false, path);
     }
   }
 });
@@ -124,5 +132,12 @@ test('three fence: both package manifests retain zero installed dependencies', a
     for (const field of ['bundleDependencies', 'bundledDependencies']) {
       assert.deepEqual(pkg[field] ?? [], [], path + ': ' + field);
     }
+  }
+});
+
+test('three fence: rendered client is allowed and all neighboring boundaries reject imports', () => {
+  for (const source of ["import * as graphics from 'three';", "import('../vendor/three/build/three.module.js')", '<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>']) {
+    for (const path of ['docs/play/index.html', 'docs/play/scene.js', 'docs/play/future/view.js']) assert.equal(violatesFence(path, source), false, path);
+    for (const path of ['src/core/a.js', 'src/systems/a.js', 'server/a.js', 'docs/index.html', 'docs/admin/index.html', 'docs/playful/a.js', 'docs/play/../escape.js', 'docs/runtime/src/a.js', 'docs/vendor/three/extra.js']) assert.equal(violatesFence(path, source), true, path);
   }
 });

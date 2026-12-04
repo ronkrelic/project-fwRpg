@@ -1552,3 +1552,76 @@ contained digits and correctly received HTTP 409 under characterName's letter-on
 rules. That was a harness-input defect, not server collapse; only the harness
 names were corrected. Its green execution badge did not prove completed journeys.
 The real measurements above come from the corrected run, with every phase reached.
+
+
+## First Light: the rendering era opens (December 3, 2026)
+
+[First Light](https://ronkrelic.github.io/the-rpg-foundation/play/) is now the real
+start-screen face at docs/play/, superseding the historical stocked-not-wired
+and placeholder statements above. Designed and Made by Relic & Ember Studios.
+We wake worlds.
+
+A low-poly night landscape holds hills, stones, slender trees, stars and a small
+warm campfire. A slow, seamless five-minute amber dawn breathes at the horizon.
+One traveler walks a gentle view-only path. HTML and CSS live over the locally
+vendored renderer; Web Audio synthesizes a soft pad after a user gesture.
+Reduced motion follows the device preference and can be toggled in Settings.
+
+The world behind the glass is not decorative population: world.js composes the
+actual EventBus, ManualClock, EntityRegistry, SaveGame and LocalHost, following
+examples/first-world.js and its exact spawn/traveler wish/apply policy. The view
+subscribes to entity.spawned before submitting and ticking the birth, checks the
+real entity authority each frame, and removes a retired identity. The path and
+stride are presentation derived from the injected clock, not a movement system
+or new saved authority. The census remains 33 systems / 25 saved authorities.
+
+Main menu: Solo, Multiplayer, Settings, Exit. Solo opens New Game, Continue, Back.
+New Game genuinely replaces the tiny in-memory world and its subscriptions; it
+does not start gameplay. Continue explains that no browser save exists.
+Multiplayer opens Co-op and Online, each an honest, cared-for coming-soon door:
+neither connects, logs in nor pretends to find players. Settings switches real
+synthesized audio on/off and reduced motion. Exit explains browser ownership of
+the tab and offers a normal link back to the foundation; it cannot force-close
+a user-opened tab. Escape returns to the main menu.
+
+### The narrow fence and Pages packaging ruling
+
+Renderer wiring is sanctioned **only under docs/play/**. All other docs/, src/
+and server/ files remain forbidden from importing or referencing the renderer,
+except the four inert, exact-byte renderer assets at docs/vendor/three/. The
+local import map targets docs/vendor/three/build/three.module.js; its relative
+core import resolves beside it. vendor/three/ remains the sole source of truth:
+its upstream bytes, license and NOTICE are unchanged.
+
+Pages serves only docs/. Therefore docs/runtime/ also mirrors src/, canon/ and
+vendor/sqlite/ without editing a byte. This is necessary for the real LocalHost's
+production canon loader and SaveGame module graph; no stub host or substitute
+canon is introduced. Every mirror's inventory and bytes are pinned by executable
+tests against its original. Update originals first, recopy their corresponding
+Pages tree, and run both suites; never hand-edit a mirror. There is no bundler,
+installed package, CDN, external asset, sample or automatic off-origin request.
+
+Initial loading still requests **local, same-origin module and SQL files**.
+Serve docs/ with an ordinary static HTTP server (including on an offline device);
+opening index.html directly with file: is not supported by browser module/CORS
+rules. No service worker or cache is installed, so a cold disconnected visit to
+GitHub Pages is not claimed. This is offline-capable locally served code, not a
+claim that an uncached remote page can load without a network.
+
+### Proof and honest limits
+
+The existing tests/three-vendor.test.js retains all upstream hash, revision, ESM
+and dependency checks and recursively scans the three protected trees with the
+deliberately narrow exception. New negative fixtures cover neighboring paths,
+headless mirrors, path traversal and unsanctioned vendor files.
+tests/first-light.test.js executes mirror-byte/inventory checks, import-map
+resolution, local-only client structure, actual queue/event/authority behavior,
+retirement, fresh-world independence, exact menu doors and silent audio startup.
+
+There is no gameplay, authored game content, browser persistence, save loading,
+account flow or multiplayer connection. Audio is gesture-gated, optional and
+subject to browser support; WebGL is required for the live backdrop. If graphics
+or local assets fail, menus remain and the screen explicitly withdraws its live
+world claim. Background tabs pause advancement; visible-frame deltas are capped
+to avoid an elapsed-time jump. Nothing in src/, server/, canon/, the census or
+the two established CI workflows changed to make this picture possible.
