@@ -2140,3 +2140,24 @@ The new node:test cases exercise tab/keyboard state, both themes and persistence
 honest labels, real-data previews, fail-closed inputs, dev refusal, CORS, login,
 logout and absent writers. They do not claim future SQL-writer implementation or
 prove native rendering on the owner’s machine.
+
+### Workshop visual review and honest limits
+
+The polish pass adds compact stat/hair shelves, a three-column additive-table
+layout, labelled read-only canon fields, and a sticky, independently scrollable
+detailed area menu. Phones use a grouped native Control area picker rather than
+a 26-item horizontal ribbon. Session/connection details stay available in an
+explicit disclosure. Both themes include the legacy account forms and tables,
+with the same surface tokens, visible focus and readable disabled states.
+
+A private browser fixture loaded the actual committed HTML, UI modules and SQL,
+ran the original sign-in UI against an explicitly simulated API, and walked all
+26 areas in both themes without horizontal overflow. Separate phone walks
+exercised native area selection, draft/review and theme switching. This is a
+visual/interaction fixture, NOT proof of real Pages-to-local-server browser
+authentication. The deployed public login shell and persisted theme switch were
+also inspected. Real loopback HTTP, tAdmin login, Pages-origin CORS and refusal
+paths execute in the server tests. The owner’s browser/local-network permissions
+and actual local server are not available in this build environment, so that
+end-to-end browser step remains for the owner’s local walk. No future SQL writer,
+real deployment administration or playable world is claimed.
