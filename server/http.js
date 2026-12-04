@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { ServerHost } from '../src/hosts/server-host.js';
 import { initializeAdmin, operatorTerminal } from './admin.js';
-import { workshopEnabled, workshopSnapshot } from './canon-workshop.js';
+import { workshopEnabled, workshopSnapshot, workshopPeer, validateDraft, approveDraft, DraftFailure } from './canon-workshop.js';
 
 /** Only this private error type may choose public status/text. */
 class HttpFailure extends Error {
@@ -44,7 +44,7 @@ async function body(req) {
  */
 export async function openHttpServer(server, { world, host = '127.0.0.1', port = 0,
   terminal = operatorTerminal, now = Date.now, sessionLifetimeMs = 12 * 60 * 60 * 1000,
-  maxSessions = 4096, allowedOrigins = [] } = {}) {
+  maxSessions = 4096, allowedOrigins = [], workshopRoot = new URL('../', import.meta.url) } = {}) {
   if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
   if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
   // Exact serialized origins only: no wildcards, paths, opaque null or reflection.
@@ -120,6 +120,9 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
       res.end(JSON.stringify(value));
     };
     try {
+      const canonRoute = new URL(req.url, 'http://loopback').pathname;
+      if ((canonRoute === '/admin/canon' || canonRoute.startsWith('/admin/canon/')) &&
+          (!workshop || !workshopEnabled(process.env, host) || !workshopPeer(req.socket.remoteAddress))) throw fail(404, 'Not found');
       if (!permittedOrigin(req)) throw fail(403, 'Origin refused');
       if (req.method === 'OPTIONS') {
         const method = req.headers['access-control-request-method'];
@@ -172,11 +175,22 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         } catch { throw fail(400, 'Account creation failed'); }
       }
       if (method === 'GET' && path === '/admin/canon') {
-        const snapshot = await workshopSnapshot();
+        const snapshot = await workshopSnapshot(workshopRoot);
         authenticate(req, 'admin'); // Disk reads must not extend an expired login.
         return reply(200, { ...snapshot, policy: { sessionLifetimeMs, maxSessions, allowedOrigins: [...origins], host, port: listener.address().port } });
       }
-      // No workshop mutation endpoint exists in this visual build.
+      if (method === 'POST' && ['/admin/canon/draft', '/admin/canon/approve'].includes(path)) {
+        const data = await body(req);
+        const authorize = () => {
+          if (!workshopEnabled(process.env, host) || !workshopPeer(req.socket.remoteAddress)) throw fail(404, 'Not found');
+          authenticate(req, 'admin');
+        };
+        authorize();
+        try {
+          if (path.endsWith('/draft')) { await validateDraft(data, workshopRoot); authorize(); return reply(200, {valid:true}); }
+          return reply(200, await approveDraft(data, workshopRoot, authorize));
+        } catch (error) { if (error instanceof DraftFailure) throw fail(400, error.message); throw error; }
+      }
       if (admin) throw fail(404, 'Not found');
       if (path === '/characters') {
         if (method === 'GET') return reply(200, { characters: server.characters.list(account.id) });
