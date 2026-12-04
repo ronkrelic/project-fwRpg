@@ -68,3 +68,7 @@ test('workshop review: exact leaf old/new and stable row identity remain availab
 test('workshop visual polish: grouped native mobile navigation and readable authored fields',()=>{
  has(ui,'Choose control area');has(ui,"el('optgroup')");has(ui,'areaSelect.value=id');has(ui,"el('dl',undefined,'read-grid')");has(ui,'Session & connection details');has(css,'.area-picker{display:block');has(css,'.workshop-nav{display:none}');
 });
+
+test('workshop theme integration: legacy account cards share light and dark surface tokens',()=>{
+ has(css,'--bg:var(--page);--panel:var(--surface)');has(css,'.dial{margin:0}');has(css,'scroll-margin-top:100px');has(ui,"form.classList.add('adjustment-grid')");has(ui,"shelf.classList.add('compact-shelf')");
+});
