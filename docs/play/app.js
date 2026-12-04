@@ -54,7 +54,7 @@ function restart(character = null) {
   world.host.submit({ operation: 'spawn', kind: 'traveler' });
   world.host.tick(0);
   status.textContent = world.character
-    ? world.character.name + ' has arrived · fresh demo world · character saved in this browser only · no gameplay progress saved'
+    ? world.character.name + ' has arrived · fresh demo world · browser-only character name · no gameplay progress saved'
     : 'A real traveler has arrived · demo world running · no gameplay progress saved';
   status.dataset.state = 'running';
   previous = undefined; lastEvidence = -1;
