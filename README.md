@@ -1830,3 +1830,8 @@ Executing server proofs vary actual loaded SQL to 1 and 4, exercise direct ledge
 and multi-connection limits, invalid-policy refusal, retained saves, legacy-trigger
 migration, both dev modes, disabled/production guards, founder preservation,
 concurrent seeding, normal password rules, and the real HTTP login/session route.
+
+Backend tie-up execution evidence: the Node 24 assembly ran all 1,036 framework
+proofs and all 87 server proofs (73 retained plus 14 added) successfully. The
+self-removing assembly scaffold is absent from the final tree; the ordinary CI
+suite independently executes these same proofs on the documentation commit.
