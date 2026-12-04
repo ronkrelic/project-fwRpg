@@ -64,3 +64,7 @@ test('workshop drafts: removed entries, malformed numbers and colors fail closed
 test('workshop review: exact leaf old/new and stable row identity remain available',()=>{
  const row=rows.find(r=>r.kind==='birth-stat'),value={...row.data,base:row.data.base+1},book=createDraftBook();book.stage(row,value);const draft=book.list()[0];assert.deepEqual(leaves(draft.data).find(l=>l.path[0]==='base'),{path:['base'],value:row.data.base});assert.equal(draft.kind,row.kind);assert.equal(draft.id,row.id);book.stage(row,row.data);assert.deepEqual(book.list(),[]);
 });
+
+test('workshop visual polish: grouped native mobile navigation and readable authored fields',()=>{
+ has(ui,'Choose control area');has(ui,"el('optgroup')");has(ui,'areaSelect.value=id');has(ui,"el('dl',undefined,'read-grid')");has(ui,'Session & connection details');has(css,'.area-picker{display:block');has(css,'.workshop-nav{display:none}');
+});
