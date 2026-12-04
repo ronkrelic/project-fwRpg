@@ -150,7 +150,7 @@ async function cohort(count) {
       p.token = (await api(p, '/login', { username: p.username, password: p.password })).token;
     });
     await phase('characterCreate', players.filter(p => p.token), async p => {
-      p.character = (await api(p, '/characters', { name: 'Hero ' + p.id })).character.id;
+      p.character = (await api(p, '/characters', { name: 'Hero ' + String.fromCharCode(65 + Math.floor(p.id / 26)) + String.fromCharCode(65 + p.id % 26) })).character.id;
     });
     await phase('bind', players.filter(p => p.character), async p => {
       p.entity = (await api(p, '/play/bind', { characterId: p.character })).entity;
@@ -188,6 +188,12 @@ async function cohort(count) {
   const result = { clients: count, rounds: 20, overallWallMs: performance.now() - overallStart, phases, server,
     clientsObserved: players.map(p => ({ id: p.id, snapshots: p.snapshots, events: p.events, refusals: p.refusals,
       closes: p.closes, unexpectedCloses: p.unexpectedCloses })), errors };
+  const successful = Object.values(phases).reduce((n, p) => n + p.successful, 0);
+  const failed = Object.values(phases).reduce((n, p) => n + p.failed, 0);
+  result.operations = { successful, failed };
+  console.log('SUMMARY clients=' + count + ' successful=' + successful + ' failed=' + failed + ' errors=' + errors.length);
+  for (const [name, p] of Object.entries(phases)) console.log(name + ' success=' + p.successful + ' failed=' + p.failed + ' wallMs=' + p.wallMs.toFixed(3) + ' p95Ms=' + p.latency.p95Ms);
+  console.log('SERVER ' + JSON.stringify(server));
   console.log('LOADTEST_RESULT ' + JSON.stringify(result));
 }
 if (process.argv.includes('--server')) await serve();
