@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TABS,PREVIEW_KINDS,THEME_KEY,createDraftBook,leaves,nextTab,createTheme} from '../docs/admin/model.js';
+import {TABS,PREVIEW_KINDS,THEME_KEY,createDraftBook,leaves,nextTab,createTheme,createApproval} from '../docs/admin/model.js';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const ui=read('docs/admin/ui.js'),css=read('docs/admin/style.css'),html=read('docs/admin/index.html');
 const has=(text,part)=>assert.ok(text.includes(part),part);
@@ -33,9 +33,10 @@ test('workshop themes: unavailable browser storage never blocks theme changes',(
 test('workshop accessibility: visible focus, small screens and reduced motion in both themes',()=>{
  for(const part of ['focus-visible','outline:3px solid var(--focus)','prefers-reduced-motion:reduce','@media(max-width:560px)'])has(css,part);has(ui,'event.preventDefault()');has(html,'aria-live="polite"');
 });
-test('workshop honest doors: no approval capability, SQL writer or mutation transport',()=>{
- for(const part of ['Approve & write canon — not wired yet','approve.disabled=true','No canon or mirror bytes can change','LIVE ACCOUNT OPERATIONS','Not wired yet',"api('/admin/canon')"])has(ui,part);
- for(const part of ["'POST'",'writeFile','innerHTML','fetch('])assert.equal(ui.includes(part),false,part);
+test('workshop honest doors: guarded approval uses the existing transport without client SQL writes',()=>{
+ for(const part of ['Approve & write canon','approve.disabled=!gate.enabled','Approval requires a connected trusted server (local development).','LIVE ACCOUNT OPERATIONS','Not wired yet','approval.check()'])has(ui,part);
+ for(const part of ['writeFile','innerHTML','fetch('])assert.equal(ui.includes(part),false,part);
+ assert.equal(ui.includes('Approval writing is not wired yet'),false);
 });
 test('workshop login: existing session closure opens surface and logout clears previews',()=>{
  for(const part of ['globalThis.canonWorkshop?.open(api)','globalThis.canonWorkshop?.clear()',"credentials: 'omit'","redirect: 'error'"])has(html,part);has(ui,"document.body.classList.add('logged-in')");has(ui,'book.clear()');
@@ -49,7 +50,7 @@ for(const kind of PREVIEW_KINDS)test('workshop draft preview: '+kind+' compares 
  // Change a supported leaf, preserving all authored keys and list entries.
  if(kind==='birth-stat')value.base++;
  else if(kind==='birth-race'||kind==='birth-class')value.adjustments[Object.keys(value.adjustments)[0]]++;
- else if(kind==='character-slots')value.default++;
+ else if(kind==='character-slots')value.default--;
  else if(kind==='creator-palette')value.colors[0]='#123456';
  else if(kind==='creator-skin'){const i=value.colors.findIndex(c=>c!==value.default);value.colors[i]='#123456';}
  else value.label+=' draft';
@@ -84,4 +85,31 @@ test('admin sign-in revision: compact centered frame keeps one quiet local-only 
 test('admin surface rebrand: full Foundation name replaces legacy visible branding',()=>{
  for(const source of [html,ui,css,read('docs/admin/model.js')])assert.doesNotMatch(source,/fwrpg|fw<span>Rpg/i);
  has(html,'<title>Admin panel | The RPG Foundation</title>');has(html,'class="brand" href="../">The RPG Foundation</a>');has(ui,'The RPG Foundation / BEHIND THE WORLD');
+});
+
+const changedRow=()=>{const row=rows.find(r=>r.kind==='birth-stat');return{...row,proposed:{...row.data,base:row.data.base+1}};};
+test('wiring client: hosted disconnected no-change and refused-guard states disable approval honestly',async()=>{
+ const row=changedRow(),offline=createApproval(async()=>{throw Error('Server unreachable');});
+ assert.equal(offline.status([row]).enabled,false);assert.match(offline.status([row]).reason,/connected trusted server/);
+ await assert.rejects(()=>offline.check(),/Server unreachable/);assert.equal(offline.status([row]).enabled,false);assert.match(offline.status([row]).reason,/Server unreachable/);
+ const guarded=createApproval(async()=>({approval:false}));await assert.rejects(()=>guarded.check(),/guarded canon writer/);assert.equal(guarded.status([row]).enabled,false);
+ const ready=createApproval(async()=>({approval:true}));await ready.check();assert.equal(ready.status([]).enabled,false);assert.equal(ready.status([{...row,proposed:row.data}]).enabled,false);assert.equal(ready.status([row]).enabled,true);
+});
+test('wiring client: stubbed authenticated API checks validates and submits exact changed batch',async()=>{
+ const calls=[],row=changedRow(),connection=createApproval(async(path,method='GET',data)=>{calls.push({path,method,data});return path.endsWith('/approve')?{files:['canon/schema.sql','docs/runtime/canon/schema.sql'],message:'Written locally; review and commit.'}:{approval:true,valid:true};});
+ await connection.check();const result=await connection.submit([row]);assert.equal(result.files.length,2);
+ assert.deepEqual(calls.map(c=>[c.path,c.method]),[['/admin/canon','GET'],['/admin/canon','GET'],['/admin/canon/draft','POST'],['/admin/canon/approve','POST']]);assert.deepEqual(calls[3].data,{drafts:[row]});
+});
+test('wiring client: busy state blocks double approval and retains exact server rejection reason',async()=>{
+ let reject;const row=changedRow(),connection=createApproval(async(path)=>path.endsWith('/draft')?new Promise((_,no)=>{reject=no;}):({approval:true}));
+ await connection.check();const pending=connection.submit([row]);await new Promise(resolve=>setTimeout(resolve,0));assert.equal(connection.status([row]).enabled,false);assert.equal(connection.status([row]).busy,true);await assert.rejects(()=>connection.submit([row]),/in progress/);
+ reject(Error('Character slots must be between 1 and 3.'));await assert.rejects(()=>pending,/between 1 and 3/);assert.equal(connection.status([row]).enabled,false);assert.equal(connection.status([row]).reason,'Character slots must be between 1 and 3.');
+});
+test('wiring client: lost connection disables approval and never auto-retries an uncertain write',async()=>{
+ let writes=0,online=true;const row=changedRow(),connection=createApproval(async path=>{if(path.endsWith('/approve')){writes++;throw Error('Connection interrupted; inspect diff.');}if(!online)throw Error('Server unreachable');return{approval:true};});
+ await connection.check();await assert.rejects(()=>connection.submit([row]),/inspect diff/);assert.equal(writes,1);assert.equal(connection.status([row]).enabled,false);online=false;await assert.rejects(()=>connection.check());assert.equal(writes,1);
+});
+test('wiring client: slot ceiling rejects unsafe rehearsal and all seven areas retain the writer bridge',()=>{
+ const row=rows.find(r=>r.kind==='character-slots');assert.throws(()=>createDraftBook().stage(row,{default:4}),/between 1 and 3/);
+ assert.equal(PREVIEW_KINDS.length,7);for(const kind of PREVIEW_KINDS)assert.ok(TABS.some(t=>t.kind===kind));has(ui,'connection.submit(book.list())');has(ui,'result.files.join');has(ui,'never commits or pushes');
 });
