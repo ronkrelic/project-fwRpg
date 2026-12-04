@@ -1,0 +1,7 @@
+# Disposable local runtime state, including SQLite journals and sidecars.
+/server/data/
+/.local/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
