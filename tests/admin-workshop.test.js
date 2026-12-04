@@ -72,3 +72,16 @@ test('workshop visual polish: grouped native mobile navigation and readable auth
 test('workshop theme integration: legacy account cards share light and dark surface tokens',()=>{
  has(css,'--bg:var(--page);--panel:var(--surface)');has(css,'.dial{margin:0}');has(css,'scroll-margin-top:100px');has(ui,"form.classList.add('adjustment-grid')");has(ui,"shelf.classList.add('compact-shelf')");
 });
+
+
+test('admin sign-in revision: compact centered frame keeps one quiet local-only line',()=>{
+ const frame=html.slice(html.indexOf('<section id="sign-in-frame"'),html.indexOf('<div id="panel"'));
+ has(frame,'Sign in to a trusted server to continue.');assert.ok(frame.indexOf('id="notice"')<frame.indexOf('<form id="login"'));
+ for(const text of ['Admin sign in','Server API origin','Admin username','Password','Local development access only.'])has(frame,text);
+ for(const removed of ['public static content','HTTPS reverse proxy','The Bearer token','workshop-intro','Exact origin only'])assert.equal(html.includes(removed),false,removed);
+ has(css,'width:min(420px,100%)');has(css,'align-items:center;justify-content:center');has(css,'.logged-in #sign-in-frame{display:contents}');has(css,':not(#sign-in-frame)');
+});
+test('admin surface rebrand: full Foundation name replaces legacy visible branding',()=>{
+ for(const source of [html,ui,css,read('docs/admin/model.js')])assert.doesNotMatch(source,/fwrpg|fw<span>Rpg/i);
+ has(html,'<title>Admin panel | The RPG Foundation</title>');has(html,'class="brand" href="../">The RPG Foundation</a>');has(ui,'The RPG Foundation / BEHIND THE WORLD');
+});
