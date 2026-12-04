@@ -9,7 +9,7 @@ test('First Light: every page load pulls live public SQL through the unchanged p
   const read = p => readFile(new URL(p, root), 'utf8');
   const loader = await read('docs/runtime/src/storage/default-canon.js');
   assert.equal(loader, await read('src/storage/default-canon.js'));
-  assert.match(loader, /const response = await fetch\(url\)/);
+  assert.match(loader, /const response = await fetch\(url, \{ cache: 'no-store' \}\)/);
   assert.match(loader, /new URL\('\.\.\/\.\.\/canon\/' \+ name, import.meta.url\)/);
   assert.match(loader, /export const canon = await loadCanon\(await Promise.all\(CANON_FILES.map\(source\)\)\)/);
   assert.match(await read('docs/runtime/src/hosts/local-host.js'), /import \{ canon as sharedCanon \} from '\.\.\/storage\/default-canon.js'/);
