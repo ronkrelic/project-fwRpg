@@ -2064,3 +2064,79 @@ Thin spots outside this leg were deliberately left untouched: audio.js, world.js
 and menu.js have terse module summaries; app.js still has an old general audio
 header although its explicit disabled-pad switch is authoritative. These are
 documentation caveats, not a claim that all older client files are fully taught.
+
+## The maker’s desk — visual workshop leg (December 4, 2026)
+
+The public /admin/ page now carries the full tabbed visual plan after the existing
+separate admin sign-in. This is the UI/UX leg, not a completed canon editor.
+The latest owner ruling explicitly defers backend approval/writing. No approved
+canon or serving-mirror bytes are changed by this panel in this build.
+
+The desk has 26 real tabs: overview; stat bases; races and adjustments; classes
+and adjustments; character slots; curated swatches; race skin palettes; hair
+styles; initial clothing colors; review drafts; accounts and access; name rules;
+sessions and origins; server and storage; abilities; factions; items; mounts;
+NPCs; pets; skills; talents; framework systems; world and saved state; First Light
+and sound; panel preferences. Empty canon shelves say they have no authored rows.
+Unwired areas have labelled, disabled visual controls, not pretend operations.
+
+The seven character/appearance dial areas read actual canon and can rehearse
+in-memory drafts. Review shows canon kind/ID, field, current value and proposed
+value. Drafts are a batch preview only; the “Approve & write canon — not wired
+yet” button is disabled. Adding/removing entries and SQL persistence are deferred.
+Reloading canon, logging out or reloading the page discards draft previews.
+Only the light/dark preference is saved in browser storage. No credential, token
+or draft is persisted. Dark stone-gold is default; the persistent header button
+switches to warm-paper light. Native keyboard focus and reduced-motion rules
+apply to both. No framework, bundler, remote font, image, renderer or sound added.
+
+The future approval law remains: explicit batch approval, literal canon/*.sql
+writes and identical docs/runtime/canon mirrors together in the local working
+tree, then owner diff review and commit in GitHub Desktop. The repository remains
+canon truth. That writer, crash handling and deep write round-trips belong to
+the wiring leg, not this visual plan. Existing account operations are clearly
+labelled LIVE ACCOUNT OPERATIONS and remain real; they are not draft operations.
+
+### Walk it locally from the deployed page
+
+Use Node 24.x and a disposable local database, never a real/shared deployment.
+No install is required for this launcher. From the repository root, on POSIX:
+
+```sh
+NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+```
+
+On PowerShell, set $env:NODE_ENV='development' and $env:RPG_DEV_ADMIN='1',
+then run node server/local-admin.js. The launcher binds only 127.0.0.1:8787
+and allows the existing https://ronkrelic.github.io Pages origin. Open
+https://ronkrelic.github.io/the-rpg-foundation/admin/ in the browser; enter
+http://127.0.0.1:8787 as Server API origin, then tAdmin / admin. This reuses the
+existing login, Bearer session and account view; it does not add a second login.
+If the browser asks permission for Pages to access the local network, allow it
+only for this trusted page. Browser mixed-content/local-network policy may refuse
+the request; a local HTTPS reverse proxy is the fallback, with its explicit
+origin configuration. No claim is made to bypass browser security policy.
+
+The disposable server/data/workshop-dev.sqlite is deliberately separate from a real
+game DB. Existing admins are never replaced: if it already has a founder, use
+that founder or stop the server and deliberately retire the disposable DB before
+trying a fresh seed. The launcher starts no playable world and refuses character
+binding. Ctrl-C closes it. Never enable the known temporary credential on a
+shared machine or deployment; see the earlier seed warnings.
+
+Only GET /admin/canon was added: authenticated existing admin, exact allowlisted
+Origin, captured NODE_ENV development/test plus RPG_DEV_ADMIN=1, and loopback
+bind required. Outside that mode it returns 404. Player/anonymous access is
+refused. Every read reloads literal SQL from disk and reports serving-mirror
+consistency without repairing it. The public Pages shell stays public and inert
+before login; it cannot itself enforce server access. Existing account API
+behavior is unchanged. No draft, approval or canon-write API exists.
+
+Lesson boundaries: docs/admin/model.js is portable interface state; ui.js is the
+thin DOM adapter; style.css carries both themes. server/canon-workshop.js is a
+read-only disk snapshot seam reused by server/http.js. No src/, canon, vendor,
+byte-pinned runtime mirror, package.json or existing workflow is changed.
+The new node:test cases exercise tab/keyboard state, both themes and persistence,
+honest labels, real-data previews, fail-closed inputs, dev refusal, CORS, login,
+logout and absent writers. They do not claim future SQL-writer implementation or
+prove native rendering on the owner’s machine.

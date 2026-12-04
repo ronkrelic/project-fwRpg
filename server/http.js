@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { ServerHost } from '../src/hosts/server-host.js';
 import { initializeAdmin, operatorTerminal } from './admin.js';
+import { workshopEnabled, workshopSnapshot } from './canon-workshop.js';
 
 /** Only this private error type may choose public status/text. */
 class HttpFailure extends Error {
@@ -51,6 +52,8 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
     try { const url = new URL(value); return !['http:', 'https:'].includes(url.protocol) || url.origin !== value; }
     catch { return true; }
   })) throw new TypeError('Invalid allowed origins');
+  // Capture the same explicit dev opt-in as the seed; public APIs are unchanged.
+  const workshop = workshopEnabled(process.env, host);
   const origins = new Set(allowedOrigins);
   /** No Origin is a non-browser client; browser origins must be explicitly listed. */
   const permittedOrigin = req => req.headers.origin === undefined || origins.has(req.headers.origin);
@@ -142,6 +145,8 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         catch { throw fail(401, 'Invalid username or password'); }
         return reply(200, mint(account, admin ? 'admin' : 'player'));
       }
+      // A public Pages shell is not authority: refuse workshop data outside dev.
+      if (path === '/admin/canon' && !workshop) throw fail(404, 'Not found');
       const admin = path.startsWith('/admin/');
       const { entry, account } = authenticate(req, admin ? 'admin' : 'player');
       if (method === 'GET' && (path === '/session' || path === '/admin/session')) return reply(200, {
@@ -166,6 +171,12 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           return reply(201, { account: created, kind });
         } catch { throw fail(400, 'Account creation failed'); }
       }
+      if (method === 'GET' && path === '/admin/canon') {
+        const snapshot = await workshopSnapshot();
+        authenticate(req, 'admin'); // Disk reads must not extend an expired login.
+        return reply(200, { ...snapshot, policy: { sessionLifetimeMs, maxSessions, allowedOrigins: [...origins], host, port: listener.address().port } });
+      }
+      // No workshop mutation endpoint exists in this visual build.
       if (admin) throw fail(404, 'Not found');
       if (path === '/characters') {
         if (method === 'GET') return reply(200, { characters: server.characters.list(account.id) });
