@@ -63,6 +63,7 @@ function rowCard(row,preview) {
  if(!preview){const list=el('dl',undefined,'read-grid');for(const leaf of leaves(row.data)){const term=el('div');term.append(el('dt',label(leaf.path,row.kind)));const value=el('dd',leaf.value===null?'Unbounded (authored null)':String(leaf.value));if(typeof leaf.value==='string'&&/^#[0-9a-f]{6}$/i.test(leaf.value)){const chip=el('span',undefined,'read-chip');chip.style.backgroundColor=leaf.value;chip.setAttribute('aria-hidden','true');value.prepend(chip);}term.append(value);list.append(term);}if(!list.children.length)card.append(el('p','Empty authored object. No defaults have been invented.','subtle'));else card.append(list);return card;}
  const form=el('form',undefined,'dial-grid'), fields=[];
  if(['creator-palette','creator-skin'].includes(row.kind))form.classList.add('palette-grid');
+ if(['birth-race','birth-class'].includes(row.kind))form.classList.add('adjustment-grid');
  const draft=book.list().find(r=>r.kind===row.kind&&r.id===row.id);
  const value=draft?.proposed??row.data;
  for(const leaf of leaves(value)) {
@@ -115,7 +116,7 @@ function renderAll() {
    let rows=(snapshot?.rows??[]).filter(r=>r.kind===tab.kind||(tab.id==='factions'&&r.kind.startsWith('faction-'))||(tab.id==='talents'&&r.kind.startsWith('talent-')));
    if(!snapshot)screen.append(el('p','Canon has not loaded. Use Reload canon from disk; unavailable values are never replaced with defaults.','empty-state'));
    else if(!rows.length)screen.append(el('p','No authored rows in this area. Nothing has been invented to fill the shelf. Adding entries is not wired yet.','empty-state'));
-   for(const row of rows)screen.append(rowCard(row,preview));
+   const shelf=el('div',undefined,'canon-shelf');if(['stats','hair'].includes(tab.id))shelf.classList.add('compact-shelf');for(const row of rows)shelf.append(rowCard(row,preview));screen.append(shelf);
    if(!preview&&tab.id!=='look'){const future=el('article',undefined,'canon-card');future.append(el('h3','Author this area'),el('p','The future editor will show row identity, authored fields and a draft comparison before any approval.'));for(const title of ['Canon row ID','Display label','Definition fields']){const label=el('label',title),input=el('input');input.disabled=true;input.placeholder='Not wired yet';label.append(input);future.append(label);}const add=button('Draft new entry — not wired yet',()=>{});add.disabled=true;future.append(add);screen.append(future);}
   }else{screen.append(badge('NOT WIRED YET'),el('p','This room is on the map, not connected to a control. No settings are changed here.','empty-state'));
    const plans={
