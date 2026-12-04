@@ -18,10 +18,10 @@ export function adjustmentWords(stats,adjustments){return stats.map(stat=>{const
  * Each base owns its offerings; no form affects stats or dressing choices.
  */
 export const BASE_FORMS = {
-  human: {forms:[{id:'male',label:'Male',shoulders:1.04,hips:1,height:1.005},{id:'female',label:'Female',shoulders:0.97,hips:1.04,height:0.995}]},
-  orc: {forms:[{id:'male',label:'Male',shoulders:1.04,hips:1,height:1.005},{id:'female',label:'Female',shoulders:0.97,hips:1.04,height:0.995}]},
-  elf: {forms:[{id:'male',label:'Male',shoulders:1.04,hips:1,height:1.005},{id:'female',label:'Female',shoulders:0.97,hips:1.04,height:0.995}]},
-  dwarf: {forms:[{id:'male',label:'Male',shoulders:1.04,hips:1,height:1.005},{id:'female',label:'Female',shoulders:0.97,hips:1.04,height:0.995}]}
+  human: {forms:[{id:'male',label:'Male',shoulders:1.08,hips:1,height:1.01},{id:'female',label:'Female',shoulders:0.94,hips:1.08,height:0.99}]},
+  orc: {forms:[{id:'male',label:'Male',shoulders:1.08,hips:1,height:1.01},{id:'female',label:'Female',shoulders:0.94,hips:1.08,height:0.99}]},
+  elf: {forms:[{id:'male',label:'Male',shoulders:1.08,hips:1,height:1.01},{id:'female',label:'Female',shoulders:0.94,hips:1.08,height:0.99}]},
+  dwarf: {forms:[{id:'male',label:'Male',shoulders:1.08,hips:1,height:1.01},{id:'female',label:'Female',shoulders:0.94,hips:1.08,height:0.99}]}
 };
 /** A maker may instead put forms directly on a base; absent data offers none. */
 export function formsFor(canon,race,bases=BASE_FORMS) {
