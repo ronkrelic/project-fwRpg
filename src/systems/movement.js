@@ -35,7 +35,7 @@ export class MovementSystem {
    * @throws {TypeError} Invalid services or unsafe plain-data policy.
    */
   constructor({ entities, clock, events, policy = MOVEMENT_DEFAULTS } = {}) {
-    if (typeof entities?.has !== 'function' || typeof clock?.now !== 'function'
+    if (typeof entities?.exists !== 'function' || typeof clock?.now !== 'function'
       || typeof events?.publish !== 'function') throw new TypeError('Movement services required');
     if (!shape(policy, Object.keys(MOVEMENT_DEFAULTS))
       || !speed(policy.maxSpeed, 1000000) || !speed(policy.defaultSpeed, policy.maxSpeed)
@@ -77,7 +77,7 @@ export class MovementSystem {
    */
   register(identity, { controller, position, maxSpeed = this.#policy.defaultSpeed } = {}) {
     if (this.#busy) return this.#reject(identity, 'Movement busy');
-    if (!this.#entities.has(identity)) return this.#reject(identity, 'Unknown entity');
+    if (!this.#entities.exists(identity)) return this.#reject(identity, 'Unknown entity');
     if (this.#records.has(identity)) return this.#reject(identity, 'Already registered');
     if (!key(controller)) return this.#reject(identity, 'Controller required');
     if (!point(position, this.#policy)) return this.#reject(identity, 'Invalid or out-of-range position');
@@ -94,11 +94,13 @@ export class MovementSystem {
    * @returns {object} Plain acceptance/refusal. Duplicate IDs are remembered per entity
    * until the next accepted intent, including after arrival/cancellation and restore.
    */
-  move(controller, intent) {
+  move(controller, input) {
+    let intent;
+    try { intent = copyData(input); } catch { return this.#reject(null, 'Invalid movement intent'); }
     const identity = intent?.identity;
     if (this.#busy) return this.#reject(identity, 'Movement busy');
     const r = this.#records.get(identity);
-    if (!r || !this.#entities.has(identity)) return this.#reject(identity, 'Unknown mover');
+    if (!r || !this.#entities.exists(identity)) return this.#reject(identity, 'Unknown mover');
     if (controller !== r.controller) return this.#reject(identity, 'Wrong controller');
     const routeKey = Object.hasOwn(intent, 'destination') ? 'destination' : 'waypoints';
     const keys = ['identity', 'id', routeKey, ...(Object.hasOwn(intent, 'speed') ? ['speed'] : [])];
@@ -108,7 +110,7 @@ export class MovementSystem {
     const route = routeKey === 'destination' ? [intent.destination] : intent.waypoints;
     if (!Array.isArray(route) || !route.length || route.length > this.#policy.maxWaypoints
       || !route.every(p => point(p, this.#policy))) return this.#reject(identity, 'Invalid or out-of-range waypoints');
-    const velocity = intent.speed ?? r.maxSpeed;
+    const velocity = Object.hasOwn(intent, 'speed') ? intent.speed : r.maxSpeed;
     if (!speed(velocity, r.maxSpeed)) return this.#reject(identity, 'Speed exceeds bound or is invalid');
     const now = this.#now();
     if (now < r.updated) return this.#reject(identity, 'Clock moved backwards');
@@ -127,7 +129,7 @@ export class MovementSystem {
   /** @returns {object|null} Read-only, detached position, bound and remaining route. */
   lookup(identity) {
     const r = this.#records.get(identity);
-    if (!r || !this.#entities.has(identity)) return null;
+    if (!r || !this.#entities.exists(identity)) return null;
     const { updated, ...state } = r;
     return picture(state);
   }
@@ -135,7 +137,7 @@ export class MovementSystem {
   cancel(controller, identity) {
     if (this.#busy) return this.#reject(identity, 'Movement busy');
     const r = this.#records.get(identity);
-    if (!r || !this.#entities.has(identity)) return this.#reject(identity, 'Unknown mover');
+    if (!r || !this.#entities.exists(identity)) return this.#reject(identity, 'Unknown mover');
     if (controller !== r.controller) return this.#reject(identity, 'Wrong controller');
     if (!r.transit) return this.#reject(identity, 'Not in transit');
     this.#busy = true;
@@ -159,7 +161,7 @@ export class MovementSystem {
     try {
       // Stable insertion order and a single sample make replay deterministic.
       for (const [identity, r] of this.#records) {
-        if (!this.#entities.has(identity)) {
+        if (!this.#entities.exists(identity)) {
           this.#records.delete(identity);
           if (r.transit) this.#event('cancelled', r, { id: r.transit.id, reason: 'Entity retired' });
           continue;
@@ -211,7 +213,7 @@ export class MovementSystem {
       if (!shape(r, ['identity', 'controller', 'position', 'maxSpeed', 'transit', 'lastIntent'])
         || !(r.lastIntent === null || key(r.lastIntent))) throw new TypeError('Invalid movement record');
       // Preflight directly: do not call public enrollment and emit rejection events.
-      if (!key(r.identity) || !result.#entities.has(r.identity) || result.#records.has(r.identity)
+      if (!key(r.identity) || !result.#entities.exists(r.identity) || result.#records.has(r.identity)
         || !key(r.controller) || !point(r.position, state.policy) || !speed(r.maxSpeed, state.policy.maxSpeed)) throw new TypeError('Invalid movement identity/placement');
       if (r.transit !== null && (!shape(r.transit, ['id', 'waypoints', 'speed'])
         || !key(r.transit.id) || r.lastIntent !== r.transit.id || !speed(r.transit.speed, r.maxSpeed)
