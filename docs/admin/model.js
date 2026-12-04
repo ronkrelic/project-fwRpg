@@ -1,7 +1,7 @@
 /**
  * Maker's desk: portable menu, draft rehearsal and theme state.
- * This lesson owns interface state only. It cannot approve or write SQL, create
- * accounts, or replace the read-only canon seam. All choices come from snapshots.
+ * The server alone validates approval and writes SQL; this module owns only
+ * portable draft and connection state. All choices come from snapshots.
  * Drafts live in memory and are discarded on logout/reload, never auto-applied.
  * @module admin-ui/model
  */
@@ -54,7 +54,7 @@ export function validatePreview(before, after, kind) {
   else if(!same(a,b))throw Error('This field is read-only.');
  };
  walk(before,after);
- if(kind==='character-slots'&&after.default<1)throw Error('Character slots must be positive.');
+ if(kind==='character-slots'&&(after.default<1||after.default>3))throw Error('Character slots must be between 1 and 3.');
  if(kind==='creator-palette'||kind==='creator-skin') {
   if(new Set(after.colors.map(c=>c.toLowerCase())).size!==after.colors.length)throw Error('Palette colors must be distinct.');
   if(kind==='creator-skin'&&!after.colors.some(c=>c.toLowerCase()===after.default.toLowerCase()))throw Error('The suggested skin color must be on this shelf.');
@@ -88,4 +88,25 @@ export function createTheme(root, storage, button) {
  const paint=()=>{root.dataset.theme=theme;button.textContent=theme==='dark'?'Switch to light theme':'Switch to dark theme';button.setAttribute('aria-label',button.textContent);};
  paint();
  return ()=>{theme=theme==='dark'?'light':'dark';try{storage?.setItem(THEME_KEY,theme);}catch{}paint();};
+}
+
+/** No credentials here: reuse the existing authenticated, no-store API closure. */
+export function createApproval(client,changed=()=>{}) {
+ let live=false,busy=false,reason='Approval requires a connected trusted server (local development).';
+ const notify=()=>changed();
+ const genuine=rows=>Array.isArray(rows)&&rows.length>0&&rows.every(r=>PREVIEW_KINDS.includes(r.kind)&&!same(r.data,r.proposed));
+ const status=rows=>({enabled:live&&!busy&&genuine(rows),busy,live,reason:busy?'Approval in progress.':!live?reason:!genuine(rows)?'No changed drafts to approve.':'Ready: writes local SQL and mirror only; never commits or pushes.'});
+ return Object.freeze({status,
+  async check(){try{const result=await client('/admin/canon');if(result.approval!==true)throw Error('The connected server has not enabled the guarded canon writer.');live=true;reason='';notify();return result;}catch(error){live=false;reason=error.message==='Request failed'?'Trusted development server unavailable or guard refused.':error.message;notify();throw error;}},
+  async submit(rows){
+   const state=status(rows);if(!state.enabled)throw Error(state.reason);
+   const drafts=clone(rows);busy=true;notify();
+   try {
+    const current=await client('/admin/canon');if(current.approval!==true)throw Error('Trusted development server guard refused approval.');
+    await client('/admin/canon/draft','POST',{drafts});
+    return await client('/admin/canon/approve','POST',{drafts});
+   }catch(error){live=false;reason=error.message;throw error;}
+   finally{busy=false;notify();}
+  }
+ });
 }
