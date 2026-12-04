@@ -113,3 +113,8 @@ test('wiring client: slot ceiling rejects unsafe rehearsal and all seven areas r
  const row=rows.find(r=>r.kind==='character-slots');assert.throws(()=>createDraftBook().stage(row,{default:4}),/between 1 and 3/);
  assert.equal(PREVIEW_KINDS.length,7);for(const kind of PREVIEW_KINDS)assert.ok(TABS.some(t=>t.kind===kind));has(ui,'connection.submit(book.list())');has(ui,'result.files.join');has(ui,'never commits or pushes');
 });
+
+test('wiring client: capability expires after ten seconds and offline events disable a changed draft',async()=>{
+ let time=100;const row=changedRow(),connection=createApproval(async()=>({approval:true}),()=>{},()=>time);
+ await connection.check();assert.equal(connection.status([row]).enabled,true);time+=10000;assert.equal(connection.status([row]).enabled,false);assert.match(connection.status([row]).reason,/rechecking/);await connection.check();assert.equal(connection.status([row]).enabled,true);connection.disconnect();assert.equal(connection.status([row]).enabled,false);assert.match(connection.status([row]).reason,/disconnected/);has(ui,"addEventListener('offline'");has(html,'AbortSignal.timeout(10000)');
+});
