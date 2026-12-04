@@ -2220,3 +2220,69 @@ byte-identical mirror, fresh-process startup and stubbed-client submission tests
 CI proves the API and writer; the owner's Pages-to-local browser walk on the
 owner's machine remains the true end-to-end acceptance test. No Codespace,
 launcher split, examples, First Light or creator-screen edits are part of this leg.
+
+
+## Restructure move leg — 2026-12-04 (supersedes earlier launcher instructions)
+
+The RPG Foundation now has **one local operator door**: `server/local-admin.js`.
+The former examples/dev-admin-server.js composition is folded into it, and
+examples/first-world.js has moved to [tools/first-world.js](tools/first-world.js).
+The examples/ directory is removed. Equal-depth tools/ keeps its ../src imports.
+QUICKSTART.md and its executable welcome-mat tests use the new tools/ path.
+
+### One door in Windows PowerShell (Node 24.x, repository root)
+
+
+```powershell
+$env:NODE_ENV="development"
+$env:RPG_DEV_ADMIN="1"
+node server/local-admin.js
+# Stop with Ctrl+C before switching modes:
+node server/local-admin.js --disposable
+# Headless teaching tool (no server setup):
+node tools/first-world.js
+```
+
+Real operation is the default: restore the saved world, bind character identity,
+accept the original birth wishes, spawn entities and expose population. This is
+the previous tiny teaching composition, not a claim of production game readiness.
+Fresh first run initializes **server/data/local-world.sqlite**; subsequent runs
+reuse it. This deliberately new basename does not inspect, copy, migrate or open
+the old dev database. That old local scratch file is the owner's alone to delete;
+this move does not touch it. Back up the new persistent database while stopped.
+
+The explicit --disposable flag selects the prior workshop behavior: separate
+server/data/workshop-dev.sqlite, deny-all wishes, empty records, no character
+binding and non-interactive admin initialization. Disposable means scratch-grade,
+not automatic deletion on exit: this preserves the prior workshop data lifecycle.
+Data selection is outside world policy; composition knows no database filenames.
+Both modes retain the dev/test plus RPG_DEV_ADMIN=1 opt-in, guarded empty-admin
+seed, bearer sessions, founder-only admin creation, startup canon loading and the
+canon-workshop review/approval boundary. Neither mode bypasses approval.
+Ctrl+C (or SIGTERM) drains accepted work, saves the world and closes the ledger.
+The development fixture admin is never substituted for an existing admin.
+
+### Explicit operator choices, open to overrule
+
+- Port remains **8787**, not the old example's 3742. RPG_DEV_PORT is retained with
+  the old integer-only 1–65535 validation. A changed port also changes the exact
+  allowed local API origin. Binding remains 127.0.0.1 only.
+- Origins remain exactly https://ronkrelic.github.io and http://127.0.0.1:8787
+  (or the validated override). No localhost, wildcard or extra docs ports added.
+- Persistent basename is local-world.sqlite, confined by the existing ledger to
+  server/data. No migration is intended. The default mode is real local operation,
+  but still development-only, with the existing development bootstrap credentials.
+- No automatic reset of workshop-dev.sqlite, no world-policy/canon edits, no
+  retirement of server/dev-admin.js and no move of loadtest/run.js.
+
+### Historical README corrections (append-only)
+
+Earlier examples/ links and instructions remain historical text, not current paths:
+the first-world link formerly around line 1430 now means tools/first-world.js;
+the First Light policy note around line 1572 points to the composition now in
+server/local-admin.js (no First Light screens changed); generic examples wording
+around line 2222 does not imply an examples/ directory remains. The workshop-only
+current-door instructions around lines 2106–2179 are superseded above: default
+is persistent real operation, and the former behavior now needs --disposable.
+The actual local Windows/browser walk remains the true end-to-end test; CI proves
+headless composition, guards and persistence, not the owner's local environment.

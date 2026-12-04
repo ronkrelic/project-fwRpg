@@ -28,7 +28,7 @@ function commands(guide) {
 test('quickstart: documented Node command executes a real LocalHost world', async t => {
   const guide = await readFile(new URL('QUICKSTART.md', root), 'utf8');
   const command = commands(guide)[2][0];
-  assert.equal(command, 'node examples/first-world.js');
+  assert.equal(command, 'node tools/first-world.js');
   // Use the CI runner's Node, no shell, installs, network service or mock host.
   const result = spawnSync(process.execPath, command.split(' ').slice(1), {
     cwd: fileURLToPath(root), encoding: 'utf8', timeout: 10000
@@ -49,12 +49,12 @@ test('quickstart: suite commands and expected output match the guide', async () 
   assert.deepEqual(blocks, [
     ['git clone https://github.com/ronkrelic/the-rpg-foundation.git', 'cd the-rpg-foundation'],
     ['node --test --test-reporter=tap tests/*.test.js', 'npm --prefix server test'],
-    ['node examples/first-world.js']
+    ['node tools/first-world.js']
   ]);
   // The workflow remains untouched; guide drift fails instead of inventing proof.
   for (const command of blocks[1]) assert.ok(workflow.includes('run: ' + command));
   assert.equal(guide.match(/```text\n([\s\S]*?)```/)[1], expected);
-  for (const path of ['examples/first-world.js', 'README.md', 'tests/hosts.test.js', 'LICENSE']) {
+  for (const path of ['tools/first-world.js', 'README.md', 'tests/hosts.test.js', 'LICENSE']) {
     assert.ok(guide.includes('](' + path + ')'), path);
     assert.ok((await readFile(new URL(path, root), 'utf8')).length > 0, path);
   }

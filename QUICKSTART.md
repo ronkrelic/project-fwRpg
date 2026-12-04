@@ -27,7 +27,7 @@ needs to be installed: the permitted third-party engines are already vendored.
 ## 3. Run your world
 
 ```sh
-node examples/first-world.js
+node tools/first-world.js
 ```
 
 Expected output:
@@ -39,7 +39,7 @@ Applied wishes: 1; time: 1000 ms
 Snapshot: {"entities":{"identity":{"prefix":"entity","nextSerial":2},"records":[{"identity":"entity:1","kind":"traveler"}]}}
 ```
 
-Open [the commented example](examples/first-world.js). It composes an
+Open [the commented example](tools/first-world.js). It composes an
 `EventBus`, `ManualClock`, `EntityRegistry`, `SaveGame` and `LocalHost`.
 A plain-data wish queues a birth; `tick(1000)` applies it, advances time and
 exposes the ordinary spawn event. The population authority owns the entity;
