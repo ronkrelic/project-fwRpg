@@ -25,3 +25,11 @@ INSERT INTO canon_definition VALUES ('birth-class', 'warrior', '{"label":"Warrio
 INSERT INTO canon_definition VALUES ('birth-class', 'hunter', '{"label":"Hunter","adjustments":{"strength":0,"intelligence":0,"wisdom":2,"endurance":1,"agility":2,"vitality":0}}');
 INSERT INTO canon_definition VALUES ('birth-class', 'rogue', '{"label":"Rogue","adjustments":{"strength":0,"intelligence":1,"wisdom":1,"endurance":0,"agility":3,"vitality":0}}');
 INSERT INTO canon_definition VALUES ('birth-class', 'mage', '{"label":"Mage","adjustments":{"strength":-1,"intelligence":3,"wisdom":2,"endurance":0,"agility":0,"vitality":0}}');
+
+-- Procedural creator offerings: labels/shape recipes and shared neutral swatches.
+INSERT INTO canon_definition VALUES ('creator-hair', 'short', '{"label":"Short","shape":"short"}');
+INSERT INTO canon_definition VALUES ('creator-hair', 'long', '{"label":"Long","shape":"long"}');
+INSERT INTO canon_definition VALUES ('creator-hair', 'topknot', '{"label":"Topknot","shape":"topknot"}');
+INSERT INTO canon_definition VALUES ('creator-hair', 'bald', '{"label":"Bald","shape":"bald"}');
+INSERT INTO canon_definition VALUES ('creator-palette', 'default', '{"colors":["#000000","#1c1c1c","#383838","#555555","#717171","#8d8d8d","#aaaaaa","#c6c6c6","#e2e2e2","#ffffff"]}');
+INSERT INTO canon_definition VALUES ('creator-look', 'default', '{"hair":"short","colors":{"hair":"#383838","shirt":"#8d8d8d","pants":"#555555","boots":"#1c1c1c"}}');

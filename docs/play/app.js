@@ -75,7 +75,7 @@ menu('main', false);
 /** Load the unchanged world and renderer, then adapt frame time to whole host ticks. */
 async function boot() {
   try {
-    const [model, graphics, records, forms, publicCanon] = await Promise.all([import('./world.js'), import('./scene.js'), import('./characters.js'), import('./character-ui.js'), import('../runtime/src/storage/default-canon.js')]);
+    const [model, graphics, records, forms, publicCanon, figures] = await Promise.all([import('./world.js'), import('./scene.js'), import('./characters.js'), import('./character-ui.js'), import('../runtime/src/storage/default-canon.js'), import('./figure-view.js')]);
     if (disposed) return;
     createWorld = model.createWorld; frameDelta = model.frameDelta;
     view = graphics.createScene(document.querySelector('canvas'), () => reduced);
@@ -85,6 +85,7 @@ async function boot() {
       setItem: (key, value) => globalThis.localStorage.setItem(key, value)
     } });
     characterUI = forms.createCharacterUI({ store: characters, choices, copy, title, decoratePanel,
+      createFigure: figures.createFigure, onBack: () => menu('solo'),
       ready: () => Boolean(world), onBirth: record => { restart(record); menu('solo'); } });
     restart(); menu('main', false);
     function animate(now) {
@@ -110,5 +111,5 @@ async function boot() {
     console.error('First Light could not start:', error);
   }
 }
-addEventListener('pagehide', () => { disposed = true; cancelAnimationFrame(frame); view?.dispose(); audio.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; cancelAnimationFrame(frame); view?.dispose(); characterUI?.dispose(); audio.dispose(); }, { once: true });
 boot();

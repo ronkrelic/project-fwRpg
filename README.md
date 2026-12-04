@@ -1893,3 +1893,65 @@ Character-birth execution evidence: Node 24 assembled and passed 1,046 framework
 proofs and 87 server proofs, including all ten new birth contracts. The temporary
 assembly scaffold removed itself; ordinary CI and Pages run on this appended
 documentation commit for independent exact-HEAD verification.
+
+
+## First Light — stepped procedural creator (December 3, 2026)
+
+This first example project is a lesson to open and change, not a fixed facade.
+Creation now has three native-control steps: choose race, choose class, then name
+and dress. Race/class pros and cons are the actual signed additive stat cells in
+plain words, not invented abilities. The last step keeps the full base + race +
+class ledger. Back preserves the draft; accepting saves only in this browser.
+The success popup explicitly calls entering the game a placeholder: the waking
+world does not show this person yet. No gameplay or progress is saved.
+
+The preview is a separate, plain dark stage: no environment and no idle motion.
+Drag rotates and stays where left; Left/Right arrows rotate and Home faces front.
+Color controls snap to front and hold while picking; leaving them frees rotation.
+No animation was added, and the existing reduced-motion law still applies.
+All geometry is local Three.js primitives. Human is medium/plain; orc tall/broad
+with a jutting jaw and tusks; elf lean/long-eared; dwarf short/sturdy/bearded.
+Warrior adds sword/shield, hunter a bow, rogue a hood, mage a staff and robe.
+Kit scales with its body. Shirt, pants and boots are colorable geometry layers.
+There are no models, images, fonts, samples, cloaks or extra accessories fetched.
+
+Maker map: appearance.js validates portable data and reads offerings; figure.js
+is a pure choices-to-primitive-description lesson; creator-flow.js owns honest
+step copy; creator-ui.js is the native DOM adapter; figure-view.js owns Three.js
+meshes, input and disposal. Pure modules import neither DOM nor Three.js. The
+preview never owns framework entities. world.js, scene.js and the real queued
+spawn/event/authority composition remain unchanged; the preview is not that
+world's traveler and does not claim to be gameplay.
+
+Public canon now authors creator-hair rows (short, long, topknot, bald), a shared
+creator-palette/default for all four channels, and creator-look/default as the
+explicit initial suggestion. Ten shipped swatches are #000000, #1c1c1c, #383838,
+#555555, #717171, #8d8d8d, #aaaaaa, #c6c6c6, #e2e2e2 and #ffffff. Initial colors:
+hair #383838, shirt #8d8d8d, pants #555555, boots #1c1c1c; initial hair is short.
+Every channel also has a native color picker and an exact six-digit hex field.
+Randomize suggests only hair and colors, never name, race, class or birth stats;
+every suggestion remains adjustable. Missing/malformed appearance data refuses
+creation rather than inventing defaults. Canon edits change offered IDs, labels
+and swatches on next load. Hair rows select supported primitive shape recipes;
+a new silhouette/kit or a new hair geometry recipe requires adding readable code
+in figure.js/appearance.js. Unknown visual recipes refuse honestly, never silently
+show another race/class. Existing birth canon lists/tables are unchanged.
+
+Storage key remains the-rpg-foundation:solo-characters:v1. New writes use envelope
+version 3 with plain JSON records shaped as:
+
+
+the shape is {id,name,createdAt,race,class,birthStats,appearance}, where appearance
+is {hair: "short", colors: {hair:"#383838",shirt:"#8d8d8d",pants:"#555555",boots:"#1c1c1c"}}.
+Hair is an authored ID; colors are normalized six-digit hex. No meshes, handles,
+random generator, DOM nodes or renderer state enter the record. Versions 1 and 2
+read without writes or retrospective appearance defaults. On a later explicit
+create/remove, unchanged legacy records can live beside new records in a version
+3 envelope. Historical data validates independently of today's offered lists.
+Existing selection/removal stays honest and browser-local; no account, cloud
+sync, cross-device saves, export UI or storage security is implied.
+
+Canon and its serving mirror change in the same commit and remain byte-pinned.
+Public SQL is still fetched each load, never embedded in creator code or held by
+a service worker. Private server data never crosses to the client. Audio remains
+silent until a gesture. Renderer imports remain fenced to docs/play only.

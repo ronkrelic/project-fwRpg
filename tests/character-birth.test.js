@@ -54,11 +54,12 @@ test('Character birth: version one names remain selectable without invented race
   const s=store(storage);assert.deepEqual(s.select('old'),legacy);assert.equal(storage.getItem(CHARACTER_KEY),before);
   assert.deepEqual(createWorld(s.select('old')).character,legacy);
   const fresh=s.create('Aster','human','mage');const data=JSON.parse(storage.getItem(CHARACTER_KEY));
-  assert.equal(data.version,2);assert.deepEqual(data.characters,[legacy,fresh]);assert.deepEqual(store(storage).select('old'),legacy);
+  assert.equal(data.version,3);assert.deepEqual(data.characters,[legacy,fresh]);assert.deepEqual(store(storage).select('old'),legacy);
   s.remove(fresh.id);assert.deepEqual(store(storage).list(),[legacy]);
 });
 test('Character birth: version two snapshots are plain detached JSON and survive canon removal',async t=>{
-  const storage=memory(),s=store(storage),record=s.create('Aster','orc','warrior');
+  const storage=memory(),record={id:'historical',name:'Aster',createdAt:'2026-12-03T00:00:00.000Z',race:'orc',class:'warrior',birthStats:birthStats(canon,'orc','warrior')};
+  storage.setItem(CHARACTER_KEY,JSON.stringify({version:2,characters:[record]}));
   assert.deepEqual(Object.keys(record).sort(),['birthStats','class','createdAt','id','name','race']);
   assert.ok(Object.isFrozen(record.birthStats));assert.deepEqual(JSON.parse(JSON.stringify(record)),record);
   const c=await edited(t,"DELETE FROM canon_definition WHERE kind IN ('birth-stat','birth-race','birth-class');");
@@ -66,42 +67,32 @@ test('Character birth: version two snapshots are plain detached JSON and survive
   assert.throws(()=>characterRecord({...record,birthStats:{strength:'15'}}),/Invalid/);
   assert.equal(store(storage,c).remove(record.id),true);
 });
-/** Tiny native-element seam executes the DOM lesson without a DOM dependency. */
-function nativeDocument(){
-  const doc={activeElement:null};
-  doc.createElement=tag=>({tag,children:[],listeners:{},attributes:{},textContent:'',value:'',
-    append(...nodes){this.children.push(...nodes);if(this.tag==='select'&&this.children.length)this.value=this.children[0].value;},
-    prepend(node){this.children.unshift(node);},replaceChildren(...nodes){this.children=nodes;},
-    setAttribute(key,value){this.attributes[key]=value;},removeAttribute(key){delete this.attributes[key];},
-    addEventListener(key,fn){this.listeners[key]=fn;},focus(){doc.activeElement=this;},remove(){} });return doc;
-}
-const descendants=node=>[node,...node.children.flatMap(descendants)];
+import {nativeDocument,descendants,figureStub} from './creator-dom-helper.js';
 function renderCreate(policy){
-  const doc=nativeDocument();globalThis.document=doc;const choices=doc.createElement('div'),copy=doc.createElement('p'),title=doc.createElement('h2');
-  let born;createCharacterUI({store:store(memory(),policy),choices,copy,title,decoratePanel:(b,_i,label)=>{b.textContent=label;},onBirth:r=>{born=r;},ready:()=>true}).render('create');
-  return {doc,choices,copy,nodes:descendants(choices),born:()=>born};
+ const doc=nativeDocument();globalThis.document=doc;const choices=doc.createElement('div'),copy=doc.createElement('p'),title=doc.createElement('h2');
+ let born;createCharacterUI({store:store(memory(),policy),choices,copy,title,decoratePanel:(b,_i,label)=>{b.textContent=label;},onBirth:r=>{born=r;},ready:()=>true,createFigure:()=>figureStub(),onBack:()=>{}}).render('create');
+ return {doc,choices,copy,get nodes(){return descendants(choices);},born:()=>born,next(){this.nodes.find(n=>n.tag==='button'&&n.textContent.startsWith('Next:')).click();}};
 }
 test('Character birth: native form reads edited canon options and displays changed arithmetic',async t=>{
   const prior=globalThis.document;t.after(()=>{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;});
   const c=await edited(t,"DELETE FROM canon_definition WHERE (kind='birth-stat' AND id='wisdom') OR (kind='birth-race' AND id='orc') OR (kind='birth-class' AND id='mage');");
-  const ui=renderCreate(c),selects=ui.nodes.filter(n=>n.tag==='select');
-  assert.deepEqual(selects.map(n=>n.children.map(o=>o.value)),[c.ids('birth-race'),c.ids('birth-class')]);
-  assert.equal(ui.nodes.filter(n=>n.tag==='tbody')[0].children.length,5);
-  selects[0].value='elf';selects[1].value='rogue';selects[0].listeners.change();
-  const table=ui.nodes.find(n=>n.tag==='tbody');assert.equal(table.children.find(r=>r.children[0].textContent==='Agility').children.at(-1).textContent,'15');
+  const ui=renderCreate(c),race=ui.nodes.find(n=>n.tag==='select');
+  assert.deepEqual(race.children.map(o=>o.value),c.ids('birth-race'));race.value='elf';race.listeners.change();ui.next();
+  const job=ui.nodes.find(n=>n.tag==='select');assert.deepEqual(job.children.map(o=>o.value),c.ids('birth-class'));job.value='rogue';job.listeners.change();ui.next();
+  const table=ui.nodes.find(n=>n.tag==='tbody');assert.equal(table.children.length,5);assert.equal(table.children.find(r=>r.children[0].textContent==='Agility').children.at(-1).textContent,'15');
 });
 test('Character birth: native labels focus and Enter submission preserve accessible keyboard behavior',()=>{
   const prior=globalThis.document;try{
-    const ui=renderCreate(canon),input=ui.nodes.find(n=>n.tag==='input'),form=ui.nodes.find(n=>n.tag==='form');
+    const ui=renderCreate(canon);ui.next();ui.next();const input=ui.nodes.find(n=>n.tag==='input'),form=ui.nodes.find(n=>n.tag==='form');
     assert.equal(ui.doc.activeElement,input);input.value='Aster';let prevented=false;form.listeners.submit({preventDefault(){prevented=true;}});
-    assert.equal(prevented,true);assert.ok(ui.born().birthStats);
-    for(const control of ui.nodes.filter(n=>['input','select'].includes(n.tag))){assert.ok(ui.nodes.some(n=>n.tag==='label'&&n.htmlFor===control.id));assert.equal(control.required,true);}
+    assert.equal(prevented,true);assert.equal(ui.born(),undefined);ui.nodes.find(n=>n.tag==='button'&&n.textContent==='Return to Solo').click();assert.ok(ui.born().birthStats);
+    for(const control of ui.nodes.filter(n=>['input','select'].includes(n.tag))){assert.ok(control.attributes['aria-label']||ui.nodes.some(n=>n.tag==='label'&&n.htmlFor===control.id));if(control.tag==='select'||control.id==='character-name')assert.equal(control.required,true);}
   }finally{if(prior===undefined)delete globalThis.document;else globalThis.document=prior;}
 });
 test('Character birth: wording and focus skin state browser-only deterministic labels not gameplay',async()=>{
   assert.match(CHARACTER_COPY.create,/name, race, class and birth stats.*browser only.*No gameplay or progress is saved/);
-  const ui=await read('docs/play/character-ui.js'),css=await read('docs/play/style.css');
+  const ui=await read('docs/play/character-ui.js')+await read('docs/play/creator-ui.js'),css=await read('docs/play/style.css');
   assert.match(ui,/Nothing in the demo consumes these stats yet/);assert.match(ui,/Legacy name-only character/);
-  assert.match(css,/select:focus-visible/);assert.ok(ui.includes("race.select.addEventListener('change', update)"));
+  assert.match(css,/select:focus-visible/);assert.ok(ui.includes("select.addEventListener('change',()=>change(select.value))"));
   const client=await read('docs/play/birth.js');for(const id of ['human','orc','elf','dwarf','warrior','hunter','rogue','mage','strength','intelligence','wisdom','endurance','agility','vitality'])assert.ok(!client.includes("'"+id+"'"));
 });

@@ -6,6 +6,8 @@
  * @module play/characters
  */
 import { birthOptions, birthComposition, birthStats } from './birth.js';
+import { appearanceRecord, appearanceOptions, offeredAppearance, randomizeLook } from './appearance.js';
+import { composeFigure } from './figure.js';
 export const CHARACTER_KEY = 'the-rpg-foundation:solo-characters:v1';
 /** Read the authored policy with no JavaScript fallback or second default. */
 export function characterCap(canon) {
@@ -26,7 +28,8 @@ export function characterName(value) {
 export function characterRecord(value) {
   const keys = value && Object.keys(value).sort().join(',');
   const legacy = keys === 'createdAt,id,name';
-  const current = keys === 'birthStats,class,createdAt,id,name,race';
+  const hasAppearance = keys === 'appearance,birthStats,class,createdAt,id,name,race';
+  const current = hasAppearance || keys === 'birthStats,class,createdAt,id,name,race';
   if ((!legacy && !current) || typeof value.id !== 'string' || !value.id
     || typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))
     || characterName(value.name) !== value.name) throw new Error('Invalid browser character record. Nothing was overwritten.');
@@ -40,6 +43,7 @@ export function characterRecord(value) {
     }
     Object.assign(record, { race: value.race, class: value.class, birthStats: Object.freeze({ ...value.birthStats }) });
   }
+  if (hasAppearance) record.appearance = appearanceRecord(value.appearance);
   return Object.freeze(record);
 }
 /**
@@ -55,28 +59,33 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
     if (raw === null) return [];
     try {
       const data = JSON.parse(raw);
-      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || ![1, 2].includes(data.version) || !Array.isArray(data.characters)) throw new Error();
+      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || ![1, 2, 3].includes(data.version) || !Array.isArray(data.characters)) throw new Error();
       const records = data.characters.map(characterRecord);
       if (data.version === 1 && records.some(record => 'birthStats' in record)) throw new Error();
+      if (data.version < 3 && records.some(record => 'appearance' in record)) throw new Error();
       if (new Set(records.map(r => r.id)).size !== records.length || new Set(records.map(r => r.name.toLowerCase())).size !== records.length) throw new Error();
       return records;
     } catch { throw new Error('Browser character data is invalid. Nothing was overwritten.'); }
   }
   function write(characters) {
-    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 2, characters })); }
+    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 3, characters })); }
     catch { throw new Error('Browser character storage could not be written. No character was changed.'); }
   }
   return Object.freeze({
     limit: () => characterCap(canon), list,
     options: () => birthOptions(canon),
     birth: (race, job) => birthComposition(canon, race, job),
-    create(value, race, job) {
+    looks: () => appearanceOptions(canon),
+    figure: draft => composeFigure(draft, canon),
+    randomize: (draft, random) => randomizeLook(draft, canon, random),
+    create(value, race, job, appearance) {
       const name = characterName(value), records = list();
       if (records.some(r => r.name.toLowerCase() === name.toLowerCase())) throw new Error('A character named “' + name + '” already exists in this browser.');
       const cap = characterCap(canon);
       if (records.length >= cap) throw new Error('This browser has reached its canon limit of ' + cap + ' characters. Remove a character before creating another.');
       const stats = birthStats(canon, race, job);
-      const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats });
+      const look = offeredAppearance(canon, appearance ?? appearanceOptions(canon).initial);
+      const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats, appearance: look });
       if (records.some(r => r.id === record.id)) throw new Error('Character identity collision. Nothing was changed.');
       write([...records, record]); return record;
     },

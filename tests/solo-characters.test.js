@@ -55,8 +55,8 @@ test('Solo characters: zero, missing and malformed policies fail closed with no 
 });
 test('Solo characters: versioned JSON records survive reload, select and explicit remove without progress', () => {
   const storage = memory(), records = store(storage), saved = records.create('Aster');
-  assert.deepEqual(saved,{id:'test-character-1',name:'Aster',createdAt:'2026-12-04T02:00:00.000Z',race:'dwarf',class:'hunter',birthStats:{agility:11,endurance:13,intelligence:10,strength:11,vitality:12,wisdom:12}});
-  assert.deepEqual(JSON.parse(storage.getItem(CHARACTER_KEY)),{version:2,characters:[saved]});
+  assert.deepEqual(saved,{id:'test-character-1',name:'Aster',createdAt:'2026-12-04T02:00:00.000Z',race:'dwarf',class:'hunter',birthStats:{agility:11,endurance:13,intelligence:10,strength:11,vitality:12,wisdom:12},appearance:{hair:'short',colors:{hair:'#383838',shirt:'#8d8d8d',pants:'#555555',boots:'#1c1c1c'}}});
+  assert.deepEqual(JSON.parse(storage.getItem(CHARACTER_KEY)),{version:3,characters:[saved]});
   assert.match(CHARACTER_KEY,/^the-rpg-foundation:solo-characters:v1$/);
   const reloaded = store(storage); assert.deepEqual(reloaded.select(saved.id),saved);
   assert.ok(Object.isFrozen(reloaded.list()[0]));
@@ -89,8 +89,8 @@ test('Solo characters: native form, saved list and removal confirmation tell the
   assert.match(CHARACTER_COPY.create,/browser only.*No gameplay or progress is saved/);
   assert.match(CHARACTER_COPY.empty,/No characters.*Create Character now saves a name/);
   assert.match(CHARACTER_COPY.remove,/cannot be undone/);
-  const ui=await read('docs/play/character-ui.js'),app=await read('docs/play/app.js');
-  for(const fragment of ["element('form')","element('label'","element('input')","input.focus()","event.preventDefault()","store.create(input.value, race.select.value, job.select.value)","store.select(record.id)","store.remove(record.id)","'Cancel'","'role', 'alert'","time.dateTime = record.createdAt"])assert.ok(ui.includes(fragment),fragment);
+  const ui=await read('docs/play/character-ui.js')+await read('docs/play/creator-ui.js'),app=await read('docs/play/app.js');
+  for(const fragment of ["el('form')","el('label'","el('input')","input.focus()","event.preventDefault()","store.create(input.value,draft.race,draft.class,draft.appearance)","store.select(record.id)","store.remove(record.id)","'Cancel'","'role', 'alert'","time.dateTime = record.createdAt"])assert.ok(ui.includes(fragment),fragment);
   assert.ok(app.includes("if (action === 'new-game') { if (world) menu('create'); return; }"));
   assert.ok(app.includes('restart(record)'));assert.ok(app.includes("import('../runtime/src/storage/default-canon.js')"));
   assert.doesNotMatch(ui,/innerHTML|localStorage/);
