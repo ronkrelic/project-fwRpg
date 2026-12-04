@@ -17,7 +17,7 @@ export const TABS = Object.freeze([
  ['skin','Race skin palettes','Appearance','creator-skin','Preview each race’s skin shelf and its explicit suggested color.'],
  ['hair','Hair styles','Appearance','creator-hair','Preview hair labels and shape recipe IDs. New geometry recipes are not wired yet.'],
  ['look','Initial clothing colors','Appearance','creator-look','Inspect the authored initial hair and plain-clothing suggestions.'],
- ['review','Review drafts','Approval',null,'Compare old and proposed values before any future approval.'],
+ ['review','Review drafts','Approval',null,'Compare old and proposed values before explicit local approval.'],
  ['accounts','Accounts & access','Operations',null,'The existing account view and founder-only account creation. These operations are real, not drafts.'],
  ['names','Name rules','Operations',null,'Name-rule editing is not wired yet. Existing validation remains authoritative.'],
  ['sessions','Sessions & origins','Operations',null,'Session lifetime, capacity and origin-allowlist editing are not wired yet.'],
@@ -91,13 +91,14 @@ export function createTheme(root, storage, button) {
 }
 
 /** No credentials here: reuse the existing authenticated, no-store API closure. */
-export function createApproval(client,changed=()=>{}) {
- let live=false,busy=false,reason='Approval requires a connected trusted server (local development).';
+export function createApproval(client,changed=()=>{},now=Date.now) {
+ let live=false,busy=false,checkedAt=0,reason='Approval requires a connected trusted server (local development).';
  const notify=()=>changed();
  const genuine=rows=>Array.isArray(rows)&&rows.length>0&&rows.every(r=>PREVIEW_KINDS.includes(r.kind)&&!same(r.data,r.proposed));
- const status=rows=>({enabled:live&&!busy&&genuine(rows),busy,live,reason:busy?'Approval in progress.':!live?reason:!genuine(rows)?'No changed drafts to approve.':'Ready: writes local SQL and mirror only; never commits or pushes.'});
+ const status=rows=>{const fresh=live&&now()-checkedAt<10000;return {enabled:fresh&&!busy&&genuine(rows),busy,live:fresh,reason:busy?'Approval in progress.':!fresh?(reason||'Trusted development server connection needs rechecking.'):!genuine(rows)?'No changed drafts to approve.':'Ready: writes local SQL and mirror only; never commits or pushes.'};};
  return Object.freeze({status,
-  async check(){try{const result=await client('/admin/canon');if(result.approval!==true)throw Error('The connected server has not enabled the guarded canon writer.');live=true;reason='';notify();return result;}catch(error){live=false;reason=error.message==='Request failed'?'Trusted development server unavailable or guard refused.':error.message;notify();throw error;}},
+  disconnect(){live=false;reason='Trusted development server disconnected. Reconnect before approval.';notify();},
+  async check(){notify();try{const result=await client('/admin/canon');if(result.approval!==true)throw Error('The connected server has not enabled the guarded canon writer.');live=true;checkedAt=now();reason='';notify();return result;}catch(error){live=false;reason=error.message==='Request failed'?'Trusted development server unavailable or guard refused.':error.message;notify();throw error;}},
   async submit(rows){
    const state=status(rows);if(!state.enabled)throw Error(state.reason);
    const drafts=clone(rows);busy=true;notify();
