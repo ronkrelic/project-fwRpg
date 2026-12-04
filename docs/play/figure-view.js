@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { figureYaw } from './figure.js';
 /** Own GPU resources/listeners explicitly; callers must dispose when leaving. */
 export function createFigure(canvas) {
-  const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+  // A still, render-on-demand stage keeps its last frame across compositing/capture.
+  const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
   renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
   const scene=new THREE.Scene();scene.background=new THREE.Color('#090d14');
   const camera=new THREE.PerspectiveCamera(34,1,.1,30);camera.position.set(0,1.15,5.1);camera.lookAt(0,1.1,0);
