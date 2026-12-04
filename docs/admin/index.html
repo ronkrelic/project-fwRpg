@@ -40,7 +40,10 @@
       body: data ? JSON.stringify(data) : undefined });
     if (current !== generation) throw Error('Stale request');
     if (response.status === 401) forget();
-    if (!response.ok) throw Error('Request failed');
+    if (!response.ok) {
+      if (path.startsWith('/admin/canon')) { const failure = await response.json(); throw Error(failure.error || 'Trusted development server refused the request.'); }
+      throw Error('Request failed');
+    }
     return response.json();
   }
   /** Restrict the entered destination to a serialized HTTP(S) origin. */
