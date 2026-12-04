@@ -12,5 +12,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Unchanged framework suite
+        run: node --test --test-reporter=tap tests/*.test.js
+      - name: Unchanged private server suite
+        run: npm --prefix server test
       - name: Real player journeys and measured results
         run: node loadtest/run.js 40 80
