@@ -14,7 +14,7 @@ const source = new URL('../../', import.meta.url);
 const closers = new Map();
 function tree(t) {
   const root = mkdtempSync(join(tmpdir(), 'rpg-one-door-'));
-  for (const path of ['src', 'canon', 'server', 'package.json']) cpSync(new URL(path, source), join(root, path), {
+  for (const path of ['src', 'canon', 'server', 'vendor/sqlite', 'docs', 'package.json']) cpSync(new URL(path, source), join(root, path), {
     recursive: true, filter: path => !/[\\/]server[\\/](data|tests)(?:[\\/]|$)/.test(path) });
   t.after(async () => { try { await closers.get(root)?.(); } finally { closers.delete(root); rmSync(root, { recursive: true, force: true }); } });
   return root;
