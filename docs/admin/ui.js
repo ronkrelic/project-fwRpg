@@ -19,7 +19,11 @@ const toggleTheme=createTheme(document.documentElement,storage,themeButton);
 const themeCorner=el('div',undefined,'theme-corner');themeCorner.append(themeButton);document.querySelector('header .wrap').append(themeCorner);
 const shell=el('div',undefined,'workshop'), mast=el('section',undefined,'workshop-mast');
 mast.append(el('div','LOCAL WORKSHOP / UI WALKTHROUGH','eyebrow'),el('h1','The maker’s desk.'),el('p','Shape the world deliberately. Nothing changes behind your back.','lede'));
-const session=original.shift();session.classList.add('session-strip');mast.append(session);
+const session=original.shift();session.classList.add('session-strip');
+// Keep connection/expiry details available without crowding every small screen.
+const sessionDetails=el('details',undefined,'session-details');sessionDetails.append(el('summary','Session & connection details'));
+for(const node of [...session.children])if(node.tagName!=='BUTTON')sessionDetails.append(node);
+session.prepend(el('span','Admin session','session-label'));session.append(sessionDetails);mast.append(session);
 const bar=el('div',undefined,'workshop-bar'), state=el('span','Waiting for canon…','subtle');
 const reviewButton=button('Review drafts (0)',()=>select('review',true),'primary');
 const reloadButton=button('Reload canon from disk',()=>load());bar.append(state,reloadButton,reviewButton);
@@ -34,32 +38,38 @@ for(const [index,tab] of TABS.entries()) {
  const screen=el('section',undefined,'workshop-screen');screen.id='screen-'+tab.id;screen.setAttribute('role','tabpanel');screen.setAttribute('aria-labelledby',b.id);screen.tabIndex=0;
  screens.set(tab.id,screen);tabs.set(tab.id,b);nav.append(b);content.append(screen);
 }
-layout.append(nav,content);shell.append(mast,bar,layout);panel.replaceChildren(shell);
+// A native grouped area picker replaces the long horizontal tab ribbon on phones.
+const areaPicker=el('label','CONTROL AREA','area-picker'),areaSelect=el('select');areaSelect.setAttribute('aria-label','Choose control area');
+let optionGroup;for(const tab of TABS){if(!optionGroup||optionGroup.label!==tab.group){optionGroup=el('optgroup');optionGroup.label=tab.group;areaSelect.append(optionGroup);}const option=el('option',tab.title);option.value=tab.id;optionGroup.append(option);}
+areaSelect.addEventListener('change',()=>select(areaSelect.value));areaPicker.append(areaSelect);
+layout.append(nav,content);shell.append(mast,bar,areaPicker,layout);panel.replaceChildren(shell);
 // Move, do not duplicate, the already-wired account forms and lists.
 const accountContents=el('div');accountContents.append(...original);
 /** Separate selection and keyboard focus; native Enter/Space activates buttons. */
 function select(id,focus=false) {
- active=id;
+ active=id;shell.dataset.active=id;areaSelect.value=id;
  for(const tab of TABS){const on=tab.id===id,b=tabs.get(tab.id);b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;screens.get(tab.id).hidden=!on;}
  if(focus)screens.get(id).focus();
 }
 function say(text){$('notice').textContent=text;}
 function badge(text){return el('span',text,'badge');}
 /** Work with exact JSON leaves. Field labels translate existing stat IDs to canon labels. */
-function label(path) {
- return path.map((part,i)=>/^\d+$/.test(part)?'Color '+(Number(part)+1):part==='default'?'Suggested / default':part==='adjustments'?'Adjustment':snapshot?.rows.find(r=>r.kind==='birth-stat'&&r.id===part)?.data.label??part.replaceAll('-',' ')).join(' · ');
+function label(path,kind) {
+ const names={label:'Display name',base:'Base value',adjustments:'Stat adjustment',colors:'Color shelf',shape:'Shape recipe',default:kind==='character-slots'?'Characters per account':'Suggested value',hair:'Hair',shirt:'Shirt',pants:'Pants',shoes:'Shoes',min:'Minimum',max:'Maximum'};
+ return path.map(part=>/^\d+$/.test(part)?(path.includes('colors')?'Swatch ':'Entry ')+(Number(part)+1):snapshot?.rows.find(r=>r.kind==='birth-stat'&&r.id===part)?.data.label??names[part]??part.replaceAll('-',' ')).join(' · ');
 }
 function rowCard(row,preview) {
  const card=el('article',undefined,'canon-card');card.append(el('h3',row.data.label??row.id),el('code',row.kind+' / '+row.id));
- if(!preview){const pre=el('pre',JSON.stringify(row.data,null,2));card.append(pre);return card;}
+ if(!preview){const list=el('dl',undefined,'read-grid');for(const leaf of leaves(row.data)){const term=el('div');term.append(el('dt',label(leaf.path,row.kind)));const value=el('dd',leaf.value===null?'Unbounded (authored null)':String(leaf.value));if(typeof leaf.value==='string'&&/^#[0-9a-f]{6}$/i.test(leaf.value)){const chip=el('span',undefined,'read-chip');chip.style.backgroundColor=leaf.value;chip.setAttribute('aria-hidden','true');value.prepend(chip);}term.append(value);list.append(term);}if(!list.children.length)card.append(el('p','Empty authored object. No defaults have been invented.','subtle'));else card.append(list);return card;}
  const form=el('form',undefined,'dial-grid'), fields=[];
+ if(['creator-palette','creator-skin'].includes(row.kind))form.classList.add('palette-grid');
  const draft=book.list().find(r=>r.kind===row.kind&&r.id===row.id);
  const value=draft?.proposed??row.data;
  for(const leaf of leaves(value)) {
-  const wrap=el('label',undefined,'dial'),title=el('span',label(leaf.path)),input=el('input');
+  const wrap=el('label',undefined,'dial'),title=el('span',label(leaf.path,row.kind)),input=el('input');
   input.type=typeof leaf.value==='number'?'number':'text';if(input.type==='number')input.step='1';
   input.value=String(leaf.value);input.required=true;input.autocomplete='off';
-  input.setAttribute('aria-label',(row.data.label??row.id)+' · '+label(leaf.path));
+  input.setAttribute('aria-label',(row.data.label??row.id)+' · '+label(leaf.path,row.kind));
   wrap.append(title);
   if(typeof leaf.value==='string'&&/^#[0-9a-f]{6}$/i.test(leaf.value)) {
    const chip=el('span',undefined,'color-chip');chip.style.backgroundColor=leaf.value;chip.setAttribute('aria-hidden','true');wrap.append(chip);
@@ -84,7 +94,7 @@ function renderReview() {
  for(const row of drafts){const card=el('article',undefined,'canon-card');card.append(el('h3',row.data.label??row.id),el('code',row.kind+' / '+row.id));
   const table=el('table'),head=el('thead'),tr=el('tr');for(const title of ['Canon field','Current value','Proposed value']){const th=el('th',title);th.scope='col';tr.append(th);}head.append(tr);table.append(head);const body=el('tbody');
   const before=leaves(row.data),after=leaves(row.proposed);
-  before.forEach((leaf,i)=>{if(JSON.stringify(leaf.value)===JSON.stringify(after[i].value))return;const line=el('tr');for(const text of [label(leaf.path),JSON.stringify(leaf.value),JSON.stringify(after[i].value)])line.append(el('td',text));body.append(line);});table.append(body);const scroll=el('div',undefined,'table-scroll');scroll.append(table);card.append(scroll);screen.append(card);
+  before.forEach((leaf,i)=>{if(JSON.stringify(leaf.value)===JSON.stringify(after[i].value))return;const line=el('tr');for(const text of [label(leaf.path,row.kind),JSON.stringify(leaf.value),JSON.stringify(after[i].value)])line.append(el('td',text));body.append(line);});table.append(body);const scroll=el('div',undefined,'table-scroll');scroll.append(table);card.append(scroll);screen.append(card);
  }
  const actions=el('div',undefined,'review-actions');const approve=button('Approve & write canon — not wired yet',()=>{});approve.disabled=true;
  actions.append(button('Discard all draft previews',()=>{book.clear();renderAll();say('Draft previews discarded. Canon was not changed.');}),approve);screen.append(actions);
