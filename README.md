@@ -1888,3 +1888,8 @@ The small headless birth.js lesson owns reading and addition; characters.js owns
 portable validation/storage; character-ui.js remains the native-DOM adapter.
 Public canon still pulls each load, private server data never crosses to the
 client, audio remains gesture-gated and all ornament/assets remain local.
+
+Character-birth execution evidence: Node 24 assembled and passed 1,046 framework
+proofs and 87 server proofs, including all ten new birth contracts. The temporary
+assembly scaffold removed itself; ordinary CI and Pages run on this appended
+documentation commit for independent exact-HEAD verification.
