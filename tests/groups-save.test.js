@@ -33,7 +33,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
+import { UISystem } from '../src/systems/ui.js';
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -125,14 +125,14 @@ function world(populate = true) {
   // Group configuration and membership belong only to this new authority.
   const groups = new GroupSystem({ events });
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
-  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const ui = new UISystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
   const settlements = new SettlementSystem({ entities, events });
   const pets = new PetSystem({ entities, events });
   const mounts = new MountSystem({ entities, events });
-  const systems = { pets, mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { pets, mounts, settlements, minds, entities, slayer, ui, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
@@ -140,7 +140,7 @@ function world(populate = true) {
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
     pets: { events }, mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
-    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
+    ui: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
@@ -184,8 +184,8 @@ function world(populate = true) {
 test('groups whole eighteen-authority save restores two groups and all linked peers intact', () => {
   const a = world(); const b = world(false); const saved = a.coordinator.save();
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-8), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-8), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
   const seen = [];
   for (const topic of ['created', 'joined', 'roleAssigned', 'left', 'dissolved']) b.events.subscribe('group.' + topic, p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);

@@ -35,7 +35,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
+import { UISystem } from '../src/systems/ui.js';
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -127,7 +127,7 @@ function world(populate = true) {
   // Groups is the eighteenth default authority; this existing fixture keeps it empty.
   const groups = new GroupSystem({ events });
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
-  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const ui = new UISystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   // A separate behavior kind and cursor do not change any fight/reward assertions.
@@ -139,7 +139,7 @@ function world(populate = true) {
   const settlements = new SettlementSystem({ entities, events });
   const pets = new PetSystem({ entities, events });
   const mounts = new MountSystem({ entities, events });
-  const systems = { pets, mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { pets, mounts, settlements, minds, entities, slayer, ui, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
@@ -147,7 +147,7 @@ function world(populate = true) {
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
     pets: { events }, mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
-    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
+    ui: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
@@ -539,8 +539,8 @@ test('minds whole-world restore preserves cursor, binds fresh entities and clean
 test('minds manifest keeps every earlier relative save and restore dependency', () => {
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('minds'));
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(key => !['minds', 'settlements', 'mounts', 'pets'].includes(key)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(key => !['minds', 'settlements', 'mounts', 'pets'].includes(key)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(key => !['minds', 'settlements', 'mounts', 'pets'].includes(key)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","ui","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(key => !['minds', 'settlements', 'mounts', 'pets'].includes(key)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","ui","encounters"]);
 });
 
 /** The default adapter must bridge future retirement, not the obsolete population. */
@@ -560,8 +560,8 @@ test('settlements whole-world restore binds fresh population silently and preser
 test('settlements manifest preserves all earlier relative dependencies and encounters last', () => {
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.equal(DEFAULT_MANIFEST.saveOrder.at(-1), 'encounters');
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => !['settlements', 'mounts', 'pets'].includes(x)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => !['settlements', 'mounts', 'pets'].includes(x)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => !['settlements', 'mounts', 'pets'].includes(x)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","ui","minds","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => !['settlements', 'mounts', 'pets'].includes(x)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","ui","minds","encounters"]);
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('settlements'));
 });
@@ -581,8 +581,8 @@ test('mounts whole-world restore preserves cargo silently and binds fresh popula
 test('mounts manifest adds twenty-fiveth authority preserving every prior dependency and encounters last', () => {
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('mounts'));
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => !['mounts', 'pets'].includes(x)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","settlements","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => !['mounts', 'pets'].includes(x)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","settlements","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => !['mounts', 'pets'].includes(x)), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","ui","minds","settlements","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => !['mounts', 'pets'].includes(x)), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","ui","minds","settlements","encounters"]);
 });
 
 /** Whole-world pets bind fresh entities and preserve the saved active fact. */
@@ -606,6 +606,6 @@ test('pets whole-world corrupt active selection fails named preflight without ch
 test('pets manifest adds twenty-fifth authority after entities preserving all earlier dependencies', () => {
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('pets'));
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => x !== 'pets'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","hotbar","minds","settlements","mounts","encounters"]);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => x !== 'pets'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","hotbar","minds","settlements","mounts","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => x !== 'pets'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","ui","minds","settlements","mounts","encounters"]);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => x !== 'pets'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","ui","minds","settlements","mounts","encounters"]);
 });

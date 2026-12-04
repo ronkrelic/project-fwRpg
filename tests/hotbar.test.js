@@ -16,7 +16,7 @@ import { registerEffect, registerAbility } from '../src/systems/abilities.js';
 import { ConsumptionSystem, registerConsumable } from '../src/systems/consumption.js';
 import { BankingSystem } from '../src/systems/banking.js';
 import { Vendor, registerVendor } from '../src/systems/trading.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
+import { UISystem } from '../src/systems/ui.js';
 
 /** Separate knowledge for two characters, sharing only authored definitions. */
 function world() {
@@ -34,7 +34,7 @@ function world() {
   const learned = new Map([['hero', hero], ['friend', friend]]);
   for (const topic of ['item.removed', 'hotbar.bound', 'hotbar.unbound', 'hotbar.selected', 'hotbar.cleared',
     'consumption.consumed', 'bank.transferred']) events.subscribe(topic, payload => seen.push({ topic, payload }));
-  const hotbar = new HotbarSystem({ slotCount: 4, ledger, learned, events });
+  const hotbar = new UISystem({ slotCount: 4, ledger, learned, events });
   const first = ledger.create('bottle'); const second = ledger.create('bottle'); ledger.add('herb', 2);
   return { registry, events, seen, ledger, other, learned, hero, friend, hotbar, first, second, observerErrors: [] };
 }
@@ -57,7 +57,7 @@ function frozen(value) {
   assert.ok(Object.isFrozen(value)); for (const child of Object.values(value)) frozen(child);
 }
 
-test('hotbar full per-character lifecycle permits free kind swaps without ceremony', () => {
+test('ui hotbar full per-character lifecycle permits free kind swaps without ceremony', () => {
   const w = world(); const h = w.hotbar;
   assert.deepEqual(h.free('hero'), [0, 1, 2, 3]); assert.equal(h.ready('hero'), null);
   assert.deepEqual(h.occupied('hero'), []);
@@ -75,7 +75,7 @@ test('hotbar full per-character lifecycle permits free kind swaps without ceremo
   assert.deepEqual(h.free('friend'), [0, 1, 2, 3]);
 });
 
-test('hotbar ability gate uses each real permanent learned authority, not definitions or another character', () => {
+test('ui hotbar ability gate uses each real permanent learned authority, not definitions or another character', () => {
   const w = world(); const h = w.hotbar;
   unchanged(w, () => h.bind('hero', 0, { kind: 'ability', key: 'secret' }), /not known/);
   unchanged(w, () => h.bind('friend', 0, { kind: 'ability', key: 'spark' }), /not known/);
@@ -86,7 +86,7 @@ test('hotbar ability gate uses each real permanent learned authority, not defini
   assert.deepEqual(h.list('hero'), h.list('friend'));
 });
 
-test('hotbar item gate accepts only serials present in its watched ledger', () => {
+test('ui hotbar item gate accepts only serials present in its watched ledger', () => {
   const w = world(); const outside = w.other.create('bottle');
   unchanged(w, () => w.hotbar.bind('hero', 0, { kind: 'item', serial: outside.serial }), /watched ledger/);
   unchanged(w, () => w.hotbar.bind('hero', 0, { kind: 'item', serial: 'absent' }), /watched ledger/);
@@ -94,7 +94,7 @@ test('hotbar item gate accepts only serials present in its watched ledger', () =
   assert.equal(w.hotbar.list('hero')[0].binding.serial, w.first.serial);
 });
 
-for (const kind of ['ability', 'item']) test('hotbar duplicate ' + kind + ' refuses before replacing the destination slot', () => {
+for (const kind of ['ability', 'item']) test('ui hotbar duplicate ' + kind + ' refuses before replacing the destination slot', () => {
   const w = world(); const binding = kind === 'ability' ? { kind, key: 'spark' } : { kind, serial: w.first.serial };
   w.hotbar.bind('hero', 0, binding); w.hotbar.bind('hero', 2, { kind: 'ability', key: 'ward' });
   unchanged(w, () => w.hotbar.bind('hero', 2, binding), /already bound/);
@@ -102,26 +102,26 @@ for (const kind of ['ability', 'item']) test('hotbar duplicate ' + kind + ' refu
   if (kind === 'item') w.hotbar.bind('friend', 1, binding);
 });
 
-for (const slot of [-1, 4, 1.5, '0', undefined, NaN]) test('hotbar unknown or out-of-range slot refuses: ' + String(slot), () => {
+for (const slot of [-1, 4, 1.5, '0', undefined, NaN]) test('ui hotbar unknown or out-of-range slot refuses: ' + String(slot), () => {
   const w = world(); unchanged(w, () => w.hotbar.bind('hero', slot, { kind: 'ability', key: 'spark' }), /slot/);
   unchanged(w, () => w.hotbar.select('hero', slot), /slot/); unchanged(w, () => w.hotbar.unbind('hero', slot), /slot/);
 });
 
 for (const binding of [null, {}, { kind: 'spell', key: 'spark' }, { kind: 'ability', key: 'spark', typo: true },
-  { kind: 'item', serial: '' }, { kind: 'ability' }]) test('hotbar malformed binding refuses: ' + JSON.stringify(binding), () => {
+  { kind: 'item', serial: '' }, { kind: 'ability' }]) test('ui hotbar malformed binding refuses: ' + JSON.stringify(binding), () => {
   const w = world(); unchanged(w, () => w.hotbar.bind('hero', 0, binding));
 });
 
-test('hotbar rejects unknown characters and invalid construction without manufacturing state', () => {
+test('ui hotbar rejects unknown characters and invalid construction without manufacturing state', () => {
   const w = world();
   for (const method of ['list', 'ready', 'free', 'occupied', 'cycle']) unchanged(w, () => w.hotbar[method]('stranger'), /Unknown hotbar character/);
-  for (const slotCount of [0, -1, 1.5, '4', null]) assert.throws(() => new HotbarSystem({ ...w, slotCount }));
-  assert.throws(() => new HotbarSystem({ slotCount: 4, ledger: w.ledger, learned: new Map([['hero', { knows: () => true }]]), events: w.events }), /LearnedSystem/);
-  assert.throws(() => new HotbarSystem({ slotCount: 4, ledger: {}, learned: w.learned, events: w.events }), /InventoryLedger/);
-  assert.throws(() => new HotbarSystem({ slotCount: 4, ledger: w.ledger, learned: w.learned, events: { publish() {} } }), /subscribe/);
+  for (const slotCount of [0, -1, 1.5, '4', null]) assert.throws(() => new UISystem({ ...w, slotCount }));
+  assert.throws(() => new UISystem({ slotCount: 4, ledger: w.ledger, learned: new Map([['hero', { knows: () => true }]]), events: w.events }), /LearnedSystem/);
+  assert.throws(() => new UISystem({ slotCount: 4, ledger: {}, learned: w.learned, events: w.events }), /InventoryLedger/);
+  assert.throws(() => new UISystem({ slotCount: 4, ledger: w.ledger, learned: w.learned, events: { publish() {} } }), /subscribe/);
 });
 
-test('hotbar cycle skips empty slots, wraps, repeats a single slot and refuses an empty belt', () => {
+test('ui hotbar cycle skips empty slots, wraps, repeats a single slot and refuses an empty belt', () => {
   const w = world(); const h = w.hotbar;
   unchanged(w, () => h.select('hero', 0), /Empty/); unchanged(w, () => h.cycle('hero'), /Nothing bound/);
   h.bind('hero', 1, { kind: 'ability', key: 'spark' }); h.bind('hero', 3, { kind: 'item', serial: w.first.serial });
@@ -131,7 +131,7 @@ test('hotbar cycle skips empty slots, wraps, repeats a single slot and refuses a
   assert.equal(h.ready('friend'), null); h.unbind('hero', 3); unchanged(w, () => h.cycle('hero'), /Nothing bound/);
 });
 
-test('hotbar events are ordered, deeply frozen and synchronously observe committed state', () => {
+test('ui hotbar events are ordered, deeply frozen and synchronously observe committed state', () => {
   const w = world(); const h = w.hotbar;
   observe(w, 'hotbar.bound', p => {
     assert.deepEqual(h.list(p.character)[p.slot].binding, p.binding);
@@ -148,7 +148,7 @@ test('hotbar events are ordered, deeply frozen and synchronously observe committ
   assert.deepEqual(w.observerErrors, []);
 });
 
-test('hotbar throwing observers do not undo committed verbs or block later observers', () => {
+test('ui hotbar throwing observers do not undo committed verbs or block later observers', () => {
   const w = world(); const h = w.hotbar; const after = [];
   for (const topic of ['hotbar.bound', 'hotbar.selected', 'hotbar.unbound', 'hotbar.cleared']) {
     w.events.subscribe(topic, () => { throw new Error('observer failure'); });
@@ -160,7 +160,7 @@ test('hotbar throwing observers do not undo committed verbs or block later obser
   h.bind('hero', 0, { kind: 'ability', key: 'ward' }); // Every guard released.
 });
 
-for (const operation of ['consume', 'sell', 'bank']) test('hotbar real ' + operation + ' clears departed serial and nothing else on the belt', () => {
+for (const operation of ['consume', 'sell', 'bank']) test('ui hotbar real ' + operation + ' clears departed serial and nothing else on the belt', () => {
   const w = world(); const h = w.hotbar; const binding = { kind: 'item', serial: w.first.serial };
   h.bind('hero', 0, binding); h.bind('hero', 1, { kind: 'item', serial: w.second.serial });
   h.bind('hero', 3, { kind: 'ability', key: 'spark' }); h.select('hero', 0);
@@ -198,7 +198,7 @@ for (const operation of ['consume', 'sell', 'bank']) test('hotbar real ' + opera
   assert.deepEqual(w.observerErrors, []);
 });
 
-test('hotbar serial Vendor sale refuses unchanged; production stack-only policy stays intact', () => {
+test('ui hotbar serial Vendor sale refuses unchanged; production stack-only policy stays intact', () => {
   const w = world(); registerVendor(w.registry, { key: 'shop', name: 'Shop', currencyKey: 'gold',
     stock: [{ itemKey: 'bottle', buyPrice: 4, sellPrice: 3 }] });
   const vendor = new Vendor({ registry: w.registry, events: w.events, ledger: w.ledger, key: 'shop' });
@@ -207,7 +207,7 @@ test('hotbar serial Vendor sale refuses unchanged; production stack-only policy 
   assert.deepEqual(vendor.snapshot(), before);
 });
 
-test('hotbar shared-bus removals elsewhere and partial stack removals do not clear valid serial pointers', () => {
+test('ui hotbar shared-bus removals elsewhere and partial stack removals do not clear valid serial pointers', () => {
   const w = world(); w.hotbar.bind('hero', 0, { kind: 'item', serial: w.first.serial });
   const before = w.hotbar.snapshot(); const count = w.seen.length;
   const outside = w.other.create('bottle'); w.other.removeInstance(outside.serial); w.ledger.remove('herb', 1);
@@ -215,7 +215,7 @@ test('hotbar shared-bus removals elsewhere and partial stack removals do not cle
   assert.equal(w.seen.slice(count).filter(e => e.topic === 'hotbar.cleared').length, 0);
 });
 
-test('hotbar batch departures clear all characters and all missing pointers before notification', () => {
+test('ui hotbar batch departures clear all characters and all missing pointers before notification', () => {
   const w = world(); const h = w.hotbar;
   h.bind('hero', 0, { kind: 'item', serial: w.first.serial }); h.bind('friend', 1, { kind: 'item', serial: w.first.serial });
   h.bind('hero', 2, { kind: 'item', serial: w.second.serial });
@@ -226,7 +226,7 @@ test('hotbar batch departures clear all characters and all missing pointers befo
   assert.deepEqual(w.observerErrors, []);
 });
 
-test('hotbar reads are deeply frozen, detached and pure even before first mutation', () => {
+test('ui hotbar reads are deeply frozen, detached and pure even before first mutation', () => {
   const w = world(); const h = w.hotbar; const before = h.snapshot(); const count = w.seen.length;
   for (let i = 0; i < 3; i++) for (const method of ['list', 'ready', 'occupied', 'free']) frozen(h[method]('hero'));
   assert.deepEqual(h.snapshot(), before); assert.equal(w.seen.length, count);
@@ -236,11 +236,11 @@ test('hotbar reads are deeply frozen, detached and pure even before first mutati
   h.bind('hero', 0, { kind: 'ability', key: 'ward' }); assert.equal(held[0].binding.key, 'spark'); assert.equal(ready.binding.key, 'spark');
 });
 
-test('hotbar restore preserves bindings but never selection, and revalidates every saved honesty law', () => {
+test('ui hotbar restore preserves bindings but never selection, and revalidates every saved honesty law', () => {
   const w = world(); const h = w.hotbar; h.bind('hero', 0, { kind: 'ability', key: 'spark' });
   h.bind('hero', 2, { kind: 'item', serial: w.first.serial }); h.select('hero', 2);
   const saved = JSON.parse(JSON.stringify(h.snapshot())); const services = { ledger: w.ledger, learned: w.learned, events: w.events };
-  const count = w.seen.length; const r = HotbarSystem.restore(saved, services);
+  const count = w.seen.length; const r = UISystem.restore(saved, services);
   assert.deepEqual(r.snapshot(), saved); assert.equal(r.ready('hero'), null); assert.equal(r.ready('friend'), null);
   assert.equal(Object.hasOwn(saved, 'selected'), false); assert.equal(w.seen.length, count);
   const invalid = [s => { s.slotCount = 0; }, s => { s.extra = true; }, s => { s.characters.push(s.characters[0]); },
@@ -249,6 +249,6 @@ test('hotbar restore preserves bindings but never selection, and revalidates eve
     s => { s.characters[0].bindings[3] = s.characters[0].bindings[2]; },
     s => { s.characters[0].bindings[0].key = 'secret'; }, s => { s.characters[0].bindings[2].serial = 'absent'; },
     s => { s.characters[0].bindings[0].kind = 'spell'; }];
-  for (const change of invalid) { const bad = structuredClone(saved); change(bad); unchanged(w, () => HotbarSystem.restore(bad, services)); }
+  for (const change of invalid) { const bad = structuredClone(saved); change(bad.sections.hotbar); unchanged(w, () => UISystem.restore(bad, services)); }
   w.ledger.removeInstance(w.first.serial); assert.equal(r.list('hero')[2].binding, null);
 });

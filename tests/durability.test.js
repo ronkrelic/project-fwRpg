@@ -35,7 +35,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
+import { UISystem } from '../src/systems/ui.js';
 import { AchievementSystem } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -120,14 +120,14 @@ function saveWorld() {
   // Groups is the eighteenth default authority; this existing fixture keeps it empty.
   const groups = new GroupSystem({ events });
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
-  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const ui = new UISystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
   const settlements = new SettlementSystem({ entities, events });
   const pets = new PetSystem({ entities, events });
   const mounts = new MountSystem({ entities, events });
-  const systems = { pets, mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { pets, mounts, settlements, minds, entities, slayer, ui, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
@@ -135,7 +135,7 @@ function saveWorld() {
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
     pets: { events }, mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
-    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
+    ui: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry },
     conditions: { registry, clock },

@@ -176,7 +176,7 @@ test('character ledger: rollback restores identity and opaque ledger together', 
   assert.throws(() => f.s.ledger.transaction(tx => { tx.deleteCharacter(f.a, row.id); throw Error('rollback'); }), /rollback/);
   assert.ok(f.s.characters.getById(f.a, row.id)); assert.deepEqual(f.s.characters.load(f.a, row.id), game.save());
 });
-test('character census: 35 systems and 25 default saved authorities, storage owns none', () => {
+test('character census: UI replaces hotbar, still 35 systems and 25 default saved authorities, storage owns none', () => {
   assert.equal(readdirSync(new URL('../../src/systems/', import.meta.url)).filter(n => n.endsWith('.js')).length, 35);
   assert.equal(DEFAULT_MANIFEST.entries.length, 25); assert.equal(new Set(DEFAULT_MANIFEST.entries.map(e => e.key)).size, 25);
   for (const file of ['index.js', 'characters.js', 'sqlite-ledger.js']) {

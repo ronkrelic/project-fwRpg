@@ -2528,3 +2528,113 @@ stable keys, never embedding SQL/canon reads in combat. Agree on the mapping and
 cost/eligibility authority first; do not silently reuse d20 formulas or duplicate
 ability cooldowns. NPC decisions and save versioning remain later separate legs.
 CI execution proves automated contracts; the owner's local walk is the true test.
+
+
+## UI rebuild: one headless interface-state authority
+
+The UI system **owns headless interface state and renders nothing**. It is not a
+renderer, HUD, layout engine or browser widget library. Makers supply presentation
+and input adapters. No DOM reference belongs in src/.
+
+
+Import `UISystem` and `withUI` from `src/systems/ui.js`. The hotbar is its
+first section, not another independent system. Constructor options remain
+`{slotCount, ledger, learned: Map<character, LearnedSystem>, events}`.
+`ui.hotbar`, `ui.sections.hotbar` and `ui.section('hotbar')` resolve the same
+frozen capabilities. They expose `bind(character,slot,binding)`,
+`unbind(character,slot)`, `select(character,slot)`, `cycle(character)`,
+`list(character)`, `ready(character)`, `occupied(character)` and
+`free(character)`. Those same calls also work directly on `ui` for muscle
+memory. These are aliases into ONE authority, not copied section state.
+
+Free rebinding, per-character uniqueness, knowledge and watched-ledger serial
+gates, zero-based slots, wrapping selection, deeply frozen detached reads,
+publication/reentry guards and batch clear-before-notify behavior are unchanged.
+UI never casts, owns an item, invents knowledge, places an entity or changes HP.
+The ledger still issues serials; UI owns only its serial pointers. Selection is
+volatile exactly as before; unbind and departed serials clear a selected slot.
+
+### Clean save contract and composition
+
+`ui.snapshot()` produces exactly:
+
+```js
+{ sections: { hotbar: {
+  slotCount: 4,
+  characters: [{ character: 'hero', bindings: [null, null, null, null] }]
+} } }
+```
+
+`UISystem.restore(snapshot,{ledger,learned,events})` constructs fresh state,
+revalidates all pointers and resets selection without replaying interface events.
+The envelope and section records are closed; unknown sections are rejected, not
+silently dropped. There is **no old hotbar save or manifest support**, migration,
+compatibility shim or fallback. Saves have not shipped: author the clean shape once.
+
+The default SaveGame manifest replaces `hotbar: HotbarSystem` with
+`ui: UISystem` in the same save/restore position. It still has 25 authorities;
+all other relative ordering and encounters-last remain unchanged. Provide
+`services.ui: r => ({learned: new Map([['hero',r.learned]]),events})` so knowledge
+comes from restored peers; SaveGame always links the freshly restored item ledger.
+
+For custom manifests `withUI(manifest,ui)` requires `items` and `learned`
+entries and a unique `ui` entry, inserting restore before encounters when present.
+Compose it alongside `withMovement` and `withCombat`. Its `services.ui`
+factory receives the restored dictionary; supply a per-character learned Map and
+the ordinary live subscription bus. It never saves services or subscribes during
+malformed-state preflight. Like the existing adapter pattern, swap all restored
+references and rebuild host callbacks together, between complete verbs.
+
+LocalHost and ServerHost accept optional `ui` alongside movement/combat. UI has
+no tick: authored applyWish dispatches to its section verbs, host.snapshot still
+delegates to SaveGame, and no host stores interface truth. Passing UI does not
+automatically add a save entry or invent network authorization/replication rules.
+
+### Events and future interface seams (explicit choices for overrule)
+
+Keep `hotbar.bound`, `hotbar.unbound`, `hotbar.selected` and
+`hotbar.cleared` unchanged, with the same receipts and timing; item departure
+still listens to `item.removed`. No duplicate ui.* publications are introduced.
+This deliberately preserves subscribed makers' muscle memory rather than renaming
+events. The manifest key change, module removal, retained volatile selection,
+direct-call aliases and untimed host composition are explicit rebuild judgments.
+
+Future HUD, menu or dialog STATE can join as another named capability in the
+section table plus one closed plain-data snapshot/restore section. Give each its
+own explicit verbs and validation, capture it from the same UI authority, stage
+and validate all sections before attaching live listeners, and keep views detached.
+Do not add another system owning interface state or put renderers into this one.
+Only hotbar is implemented now; arbitrary plugin registration, HUD/menu features,
+layout and rendering are deliberately not promised. The fixed named envelope and
+section lookup are the extension seam, not a claim those features already exist.
+
+### Pre-edit hotbar reference census (2773519)
+
+Every tracked text path in the repository tree was read before edits. Matches:
+- `FEATURE_MATRIX.md`: lines 35
+- `README.md`: lines 371, 421, 730, 806, 2439
+- `docs/runtime/src/systems/hotbar.js`: lines 26, 36, 40, 49, 54, 59, 60, 61, 65, 73, 77, 83, 95, 121, 133, 134, 144, 145, 159, 160, 174, 216, 223, 224, 229, 231, 234, 235
+- `docs/runtime/src/systems/savegame.js`: lines 68, 98, 129, 166, 177, 245, 246, 250, 258, 260, 261
+- `src/systems/hotbar.js`: lines 26, 36, 40, 49, 54, 59, 60, 61, 65, 73, 77, 83, 95, 121, 133, 134, 144, 145, 159, 160, 174, 216, 223, 224, 229, 231, 234, 235
+- `src/systems/savegame.js`: lines 68, 98, 129, 166, 177, 245, 246, 250, 258, 260, 261
+- `tests/banking-save.test.js`: lines 38, 121, 128, 136
+- `tests/durability.test.js`: lines 38, 123, 130, 138
+- `tests/fixtures/character-world.js`: lines 34, 116, 128, 134
+- `tests/hotbar-save.test.js`: lines 4, 36, 128, 135, 143, 182, 183, 184, 191, 194, 195, 196, 198, 204, 208, 210, 211, 213, 214, 219, 221, 222, 224, 229, 230, 235, 240, 241
+- `tests/groups-save.test.js`: lines 36, 128, 135, 143, 187, 188
+- `tests/hotbar.test.js`: lines 5, 6, 19, 35, 37, 39, 49, 51, 60, 61, 78, 79, 89, 91, 92, 93, 94, 97, 99, 100, 102, 105, 106, 107, 111, 112, 115, 117, 118, 119, 120, 121, 124, 125, 134, 135, 136, 143, 151, 152, 153, 163, 164, 168, 193, 195, 201, 205, 210, 211, 212, 214, 215, 218, 219, 222, 224, 229, 230, 239, 240, 243, 252
+- `tests/mail.test.js`: lines 38, 125, 132, 140
+- `tests/savegame.test.js`: lines 38, 130, 142, 150, 542, 543, 563, 564, 584, 585, 609, 610
+- `tests/summons.test.js`: lines 38, 374, 381, 389
+- `tests/targeting.test.js`: lines 180, 265, 272, 280
+
+No matches in docs/play, docs/admin, server, hosts or QUICKSTART. No live-site
+module imports hotbar. The only production importer was SaveGame and its mirror.
+Therefore remove src/systems/hotbar.js and its mirror, replacing them with ui.js
+in the same commit: **35 system modules before and after**, no re-export shim.
+Historical README lines and FEATURE_MATRIX remain historical, not import paths;
+this appended section supersedes their hotbar module/default-manifest references.
+Existing hotbar proof files are ported to UISystem (their filenames stay useful);
+new ui.test.js proves section identity, clean envelopes, SaveGame and both hosts
+alongside real movement and combat. GitHub Actions on Node 24 is execution proof;
+the maker's local walk remains the true acceptance test.

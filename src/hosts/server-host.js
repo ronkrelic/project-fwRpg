@@ -21,14 +21,14 @@ export class ServerHost {
   /**
    * @param {object} options {events, savegame, clock, entities, applyWish,
    * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
-   * hooks?, topics?:string[], movement?, combat?}. Unlike solo, validation and view policy are REQUIRED.
+   * hooks?, topics?:string[], movement?, combat?, ui?}. Unlike solo, validation and view policy are REQUIRED.
    * Validation receives detached frozen data and trusted binding, never wire identity.
    * topics explicitly selects ordinary committed bus events for replication as
    * {topic,payload}. snapshotRecords projects granular pictures, NOT the full save.
    * @throws {TypeError} Invalid services or policy. No network is opened here.
    */
   constructor({ events, savegame, clock, entities, applyWish, validateWish,
-    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null }) {
+    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null, ui = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
     if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
@@ -38,6 +38,9 @@ export class ServerHost {
     if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
     // Combat schedules cooldown notifications AFTER movement; wish authentication
     // and attack dispatch remain authored callbacks, never host-owned game truth.
+    // UI is an opt-in, untimed authority: authored wishes invoke section verbs.
+    // Do not schedule ticks or copy interface state into the host.
+    if (ui !== null && (typeof ui?.section !== 'function' || typeof ui?.snapshot !== 'function')) throw new TypeError('UI section and snapshot required');
     if (combat !== null && typeof combat?.tick !== 'function') throw new TypeError('Combat tick required');
     const scheduled = movement === null ? hooks : [...hooks, () => movement.tick()];
     this.#runner = new TickRunner({ clock, applyWish,

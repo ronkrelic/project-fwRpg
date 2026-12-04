@@ -65,7 +65,7 @@ import { CharacterSystem } from './character.js';
 import { ConditionSystem } from './conditions.js';
 import { AchievementSystem } from './achievements.js';
 import { GroupSystem } from './groups.js';
-import { HotbarSystem } from './hotbar.js';
+import { UISystem } from './ui.js';
 
 /**
  * Authored default ordering data, separate from execution. Twenty-five saved entries.
@@ -95,7 +95,7 @@ export const DEFAULT_MANIFEST = freezeData({
     { key: 'conditions', type: 'ConditionSystem' },
     { key: 'achievements', type: 'AchievementSystem' },
     { key: 'groups', type: 'GroupSystem' },
-    { key: 'hotbar', type: 'HotbarSystem' },
+    { key: 'ui', type: 'UISystem' },
     { key: 'minds', type: 'MindSystem' },
     { key: 'settlements', type: 'SettlementSystem' },
     { key: 'mounts', type: 'MountSystem' },
@@ -126,7 +126,7 @@ export const DEFAULT_MANIFEST = freezeData({
     // Explicit membership is independent; follow achievements, preserving encounters-last.
     'groups', // Eighteenth entry: pure rosters/configs; no linked authority side effects.
     // Pointers follow groups; keep the reserved encounters-last rule.
-    'hotbar', // Pure belt capture after achievements/groups, never volatile selection.
+    'ui', // Pure belt capture after achievements/groups, never volatile selection.
     'minds', // Pure cursors; population is already captured. Keep all prior ordering.
     'settlements', // Live rosters/catalogs; after population, before encounters.
     'mounts', // Durable bonds reference population; keep all earlier relative ordering.
@@ -163,7 +163,7 @@ export const DEFAULT_MANIFEST = freezeData({
     // Stage groups after achievements without changing any prior relative dependency.
     'groups', // Encounters-last is reserved; membership has no stat/recipe bindings.
     // Bind pointers only after items/learned and after achievements/groups.
-    'hotbar', // Encounters remains the final lifecycle binding.
+    'ui', // Encounters remains the final lifecycle binding.
     'minds', // Entity identities resolve against fresh entities, never old peers.
     'settlements', // Live rosters/catalogs; after population, before encounters.
     'mounts', // Durable bonds reference population; keep all earlier relative ordering.
@@ -174,7 +174,7 @@ export const DEFAULT_MANIFEST = freezeData({
 
 // This dispatch table holds constructors, not mutable game state or validation.
 const types = { MountSystem, SettlementSystem, MindSystem, EntityRegistry, InventoryLedger, StatBlock, EquipmentLoadout, LevelState,
-  SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, HotbarSystem };
+  SlayerSystem, PoolSystem, AbilitySystem, QuestLog, Vendor, DialogueRunner, EncounterSystem, TalentSystem, FactionSystem, LearnedSystem, GatheringSystem, CharacterSystem, ConditionSystem, AchievementSystem, GroupSystem, UISystem };
 
 /** Define even special keys as ordinary enumerable data, never prototype setters. */
 function put(object, key, value) {
@@ -243,7 +243,7 @@ export function createDefaultManifest(systems) {
         // Callers MUST build them from r, not from old running instances.
         if (key === 'learned') linked.talents = r.talents;
         // Hotbar's item pointers MUST watch the freshly restored ledger. Its learned
-        // Map is character-authored like targets/combatants: supply a services.hotbar
+        // Map is character-authored like targets/combatants: supply a services.ui
         // factory using r.learned, never old knowledge. Supply the same live EventBus
         // as the coordinator so subscriptions hear fresh ledger removals. Forward
         // publication through the staging facade; no restore events escape early.
@@ -255,10 +255,10 @@ export function createDefaultManifest(systems) {
             publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
           } });
         }
-        if (key === 'hotbar') {
+        if (key === 'ui') {
           linked.ledger = r.items;
           if (typeof options.events?.subscribe !== 'function') throw new TypeError('Hotbar restore subscription bus required');
-          return HotbarSystem.restore(state, { ...options, ...linked, events: {
+          return UISystem.restore(state, { ...options, ...linked, events: {
             publish: events.publish, subscribe: options.events.subscribe.bind(options.events)
           } });
         }

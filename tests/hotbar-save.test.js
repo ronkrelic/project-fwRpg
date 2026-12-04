@@ -1,7 +1,7 @@
 /**
  * Whole twenty-authority proof, including belts, rosters and trophy cases.
  * Mirrors savegame's real-world fixture without importing/executing its tests.
- * @module tests/hotbar-save
+ * @module tests/ui-save
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ import { GatheringSystem, registerNode } from '../src/systems/gathering.js';
 import { CharacterSystem, registerRace, registerClass } from '../src/systems/character.js';
 import { ConditionSystem, registerCondition } from '../src/systems/conditions.js';
 import { GroupSystem } from '../src/systems/groups.js';
-import { HotbarSystem } from '../src/systems/hotbar.js';
+import { UISystem } from '../src/systems/ui.js';
 import { AchievementSystem, registerAchievement } from '../src/systems/achievements.js';
 import { SaveGame, DEFAULT_MANIFEST, createDefaultManifest } from '../src/systems/savegame.js';
 
@@ -125,14 +125,14 @@ function world(populate = true) {
   // Group configuration and membership belong only to this new authority.
   const groups = new GroupSystem({ events });
   // Nineteenth authority: an empty belt keeps the established gameplay fixture intact.
-  const hotbar = new HotbarSystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
+  const ui = new UISystem({ slotCount: 4, ledger: items, learned: new Map([['hero', learned]]), events });
   const slayer = new SlayerSystem({ events });
   const entities = new EntityRegistry({ events });
   const minds = new MindSystem({ registry, entities, events });
   const settlements = new SettlementSystem({ entities, events });
   const pets = new PetSystem({ entities, events });
   const mounts = new MountSystem({ entities, events });
-  const systems = { pets, mounts, settlements, minds, entities, slayer, hotbar, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
+  const systems = { pets, mounts, settlements, minds, entities, slayer, ui, groups, achievements, conditions, character, gathering, learned, factions, talents, items, stats, equipment, leveling, pools, abilities, quests, trading, dialogue, encounters };
   const authored = createDefaultManifest(systems);
   // Additional actors are ordinary manifest entries, not new coordinator fields.
   authored.entries.push({ key: 'enemy', system: enemy });
@@ -140,7 +140,7 @@ function world(populate = true) {
   const coordinator = new SaveGame({ manifest: authored, events });
   const services = {
     pets: { events }, mounts: { events }, settlements: { events }, minds: { registry, events }, entities: {}, slayer: {},
-    hotbar: r => ({ learned: new Map([['hero', r.learned]]), events }),
+    ui: r => ({ learned: new Map([['hero', r.learned]]), events }),
     groups: {},
     achievements: { registry, keys: achievementKeys },
     conditions: { registry, clock },
@@ -179,21 +179,21 @@ function world(populate = true) {
   }
   if (populate) {
     // An ordinary held serial plus actual learned knowledge, never fake peers.
-    hotbar.bind('hero', 0, { kind: 'ability', key: 'insight' });
-    hotbar.bind('hero', 2, { kind: 'item', serial: items.create('sword', { belt: true }).serial });
-    hotbar.select('hero', 2);
+    ui.bind('hero', 0, { kind: 'ability', key: 'insight' });
+    ui.bind('hero', 2, { kind: 'item', serial: items.create('sword', { belt: true }).serial });
+    ui.select('hero', 2);
   }
   return { ...systems, enemy, events, clock, registry, coordinator, authored, services };
 }
 
 
 /** Every default authority restores intact; checking only belt JSON is insufficient. */
-test('hotbar whole twenty-authority round trip preserves bindings and discards ready selection', () => {
+test('ui whole twenty-authority round trip preserves bindings and discards ready selection', () => {
   const a = world(); const b = world(false); const saved = a.coordinator.save();
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
-  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-8), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
-  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-8), ['achievements', 'groups', 'hotbar', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
-  assert.equal(a.hotbar.ready('hero').slot, 2); assert.equal(Object.hasOwn(saved.hotbar, 'selected'), false);
+  assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
+  assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
+  assert.equal(a.ui.ready('hero').slot, 2); assert.equal(Object.hasOwn(saved.ui, 'selected'), false);
   const seen = [];
   for (const topic of ['hotbar.bound', 'hotbar.selected', 'hotbar.unbound', 'hotbar.cleared', 'group.created', 'achievement.earned']) b.events.subscribe(topic, p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
@@ -201,43 +201,43 @@ test('hotbar whole twenty-authority round trip preserves bindings and discards r
     assert.notEqual(r[key], a[key], key); assert.notEqual(r[key], b[key], key);
     assert.deepEqual(r[key].snapshot(), saved[key], key);
   }
-  assert.deepEqual(seen, []); assert.equal(r.hotbar.ready('hero'), null);
+  assert.deepEqual(seen, []); assert.equal(r.ui.ready('hero'), null);
   assert.equal(r.groups.currentGroup('hero'), 'trail'); assert.equal(r.achievements.has('hero', 'survivor'), true);
   assert.deepEqual(r.encounters.advanceTurn(), a.encounters.advanceTurn());
   // New knowledge must be read from THIS save's fresh character authority.
-  r.learned.learn('focus'); r.hotbar.bind('hero', 3, { kind: 'ability', key: 'focus' });
+  r.learned.learn('focus'); r.ui.bind('hero', 3, { kind: 'ability', key: 'focus' });
   assert.equal(a.learned.knows('focus'), false); assert.equal(b.learned.knows('focus'), false);
-  const serial = r.hotbar.list('hero')[2].binding.serial;
-  const original = a.hotbar.snapshot(); const groups = r.groups.snapshot(); const trophies = r.achievements.snapshot();
+  const serial = r.ui.list('hero')[2].binding.serial;
+  const original = a.ui.snapshot(); const groups = r.groups.snapshot(); const trophies = r.achievements.snapshot();
   r.items.removeInstance(serial);
-  assert.equal(r.hotbar.list('hero')[2].binding, null); assert.ok(a.items.getInstance(serial));
-  assert.deepEqual(a.hotbar.snapshot(), original); assert.deepEqual(r.groups.snapshot(), groups); assert.deepEqual(r.achievements.snapshot(), trophies);
+  assert.equal(r.ui.list('hero')[2].binding, null); assert.ok(a.items.getInstance(serial));
+  assert.deepEqual(a.ui.snapshot(), original); assert.deepEqual(r.groups.snapshot(), groups); assert.deepEqual(r.achievements.snapshot(), trophies);
   assert.equal(seen.filter(p => p.reason === 'item.removed').length, 1);
 });
 
 /** Save and restore order are data: interleaved verbs cannot imply a cascade. */
-test('hotbar groups and achievements interleave in prescribed late restore order without replay', () => {
+test('ui groups and achievements interleave in prescribed late restore order without replay', () => {
   const a = world(); const b = world(false);
-  a.groups.assignRole('trail', 'friend', 'healer'); a.hotbar.bind('hero', 1, { kind: 'ability', key: 'rally' });
-  a.achievements.earn('hero', 'secret-victory'); a.hotbar.select('hero', 1); a.groups.clearRole('trail', 'hero');
+  a.groups.assignRole('trail', 'friend', 'healer'); a.ui.bind('hero', 1, { kind: 'ability', key: 'rally' });
+  a.achievements.earn('hero', 'secret-victory'); a.ui.select('hero', 1); a.groups.clearRole('trail', 'hero');
   const saved = a.coordinator.save(); const order = []; const services = { ...b.services };
-  for (const key of ['achievements', 'groups', 'hotbar', 'encounters']) {
+  for (const key of ['achievements', 'groups', 'ui', 'encounters']) {
     const supplied = services[key];
     services[key] = r => {
       order.push(key);
       if (key === 'groups') assert.deepEqual(r.achievements.snapshot(), saved.achievements);
-      if (key === 'hotbar') { assert.deepEqual(r.groups.snapshot(), saved.groups); assert.deepEqual(r.learned.snapshot(), saved.learned); }
-      if (key === 'encounters') assert.deepEqual(r.hotbar.snapshot(), saved.hotbar);
+      if (key === 'ui') { assert.deepEqual(r.groups.snapshot(), saved.groups); assert.deepEqual(r.learned.snapshot(), saved.learned); }
+      if (key === 'encounters') assert.deepEqual(r.ui.snapshot(), saved.ui);
       return typeof supplied === 'function' ? supplied(r) : supplied;
     };
   }
   const r = b.coordinator.restore(saved, services);
-  assert.deepEqual(order, ['achievements', 'groups', 'hotbar', 'encounters']); assert.equal(r.hotbar.ready('hero'), null);
+  assert.deepEqual(order, ['achievements', 'groups', 'ui', 'encounters']); assert.equal(r.ui.ready('hero'), null);
   for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), saved[key], key);
   assert.equal(r.groups.role('trail', 'friend'), 'healer'); assert.equal(r.groups.role('trail', 'hero'), null);
   assert.equal(r.achievements.has('hero', 'secret-victory'), true);
   const before = b.coordinator.save(); const bad = structuredClone(saved);
-  bad.hotbar.characters[0].bindings[2].serial = 'absent';
-  assert.throws(() => b.coordinator.restore(bad, b.services), /preflight failed at hotbar/);
+  bad.ui.sections.hotbar.characters[0].bindings[2].serial = 'absent';
+  assert.throws(() => b.coordinator.restore(bad, b.services), /preflight failed at ui/);
   assert.deepEqual(b.coordinator.save(), before);
 });

@@ -28,7 +28,8 @@ test('workshop dev guard: double opt-in and local bind required in every mode',(
  for(const NODE_ENV of ['development','test']){assert.equal(workshopEnabled({NODE_ENV,RPG_DEV_ADMIN:'1'}),true);assert.equal(workshopEnabled({NODE_ENV,RPG_DEV_ADMIN:'1'},'0.0.0.0'),false);}
 });
 test('workshop snapshot: every real SQL row and mirror is read with no canon writes',async()=>{
- const before=readFileSync(new URL('../../canon/schema.sql',import.meta.url));const data=await workshopSnapshot();assert.ok(data.rows.some(r=>r.kind==='birth-stat'));assert.ok(data.rows.some(r=>r.kind==='creator-skin'));assert.equal(data.files.length,9);assert.ok(data.files.every(f=>f.mirrorMatches));assert.equal(data.systems.length,35);assert.deepEqual(readFileSync(new URL('../../canon/schema.sql',import.meta.url)),before);assert.match(data.mode,/owner reviews and commits/);
+ const before=readFileSync(new URL('../../canon/schema.sql',import.meta.url));const data=await workshopSnapshot();assert.ok(data.rows.some(r=>r.kind==='birth-stat'));assert.ok(data.rows.some(r=>r.kind==='creator-skin'));assert.equal(data.files.length,9);assert.ok(data.files.every(f=>f.mirrorMatches));assert.equal(data.systems.length,35); // UI replaces hotbar: still 35, no compatibility module.
+assert.deepEqual(readFileSync(new URL('../../canon/schema.sql',import.meta.url)),before);assert.match(data.mode,/owner reviews and commits/);
 });
 test('workshop production refusal: public shell grants no canon API or approval route',async t=>{
  const f=await fixture(t,false);for(const method of ['GET','POST'])assert.equal((await f.request('/admin/canon',method,method==='POST'?{}:undefined)).status,404);

@@ -16,13 +16,13 @@ export class LocalHost {
   get canon() { return sharedCanon; }
   #events; #savegame; #runner; #validate; #busy = false;
   /**
-   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?}.
+   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?, ui?}.
    * Validator receives a frozen wish at submission, returns boolean; false names
    * the refused operation in submit's receipt. Recheck time-sensitive permissions
    * in authored applyWish when desired. Without validator all valid data accepts.
    * @returns {LocalHost} Fresh session. @throws {TypeError} Invalid services.
    */
-  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null }) {
+  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null, ui = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if (validateWish !== null && typeof validateWish !== 'function') throw new TypeError('Wish validator must be a function');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
@@ -31,6 +31,9 @@ export class LocalHost {
     if (movement !== null && typeof movement?.tick !== 'function') throw new TypeError('Movement tick required');
     // Combat schedules cooldown notifications AFTER movement; wish authentication
     // and attack dispatch remain authored callbacks, never host-owned game truth.
+    // UI is an opt-in, untimed authority: authored wishes invoke section verbs.
+    // Do not schedule ticks or copy interface state into the host.
+    if (ui !== null && (typeof ui?.section !== 'function' || typeof ui?.snapshot !== 'function')) throw new TypeError('UI section and snapshot required');
     if (combat !== null && typeof combat?.tick !== 'function') throw new TypeError('Combat tick required');
     const scheduled = movement === null ? hooks : [...hooks, () => movement.tick()];
     this.#runner = new TickRunner({ clock, applyWish,
