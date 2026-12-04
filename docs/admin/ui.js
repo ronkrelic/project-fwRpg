@@ -18,7 +18,7 @@ const toggleTheme=createTheme(document.documentElement,storage,themeButton);
 // No automatic login, guessed origin or credential storage is introduced.
 const themeCorner=el('div',undefined,'theme-corner');themeCorner.append(themeButton);document.querySelector('header .wrap').append(themeCorner);
 const shell=el('div',undefined,'workshop'), mast=el('section',undefined,'workshop-mast');
-mast.append(el('div','LOCAL WORKSHOP / UI WALKTHROUGH','eyebrow'),el('h1','The maker’s desk.'),el('p','Shape the world deliberately. Nothing changes behind your back.','lede'));
+mast.append(el('div','The RPG Foundation / BEHIND THE WORLD','eyebrow'),el('h1','The maker’s desk.'),el('p','Shape the world deliberately. Nothing changes behind your back.','lede'));
 const session=original.shift();session.classList.add('session-strip');
 // Keep connection/expiry details available without crowding every small screen.
 const sessionDetails=el('details',undefined,'session-details');sessionDetails.append(el('summary','Session & connection details'));
