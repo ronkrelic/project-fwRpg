@@ -335,7 +335,7 @@ test('targeting volatility survives real save restore while all eighteen authori
   const loaded = { ...restored, targeting };
   for (const { key } of DEFAULT_MANIFEST.entries) {
     assert.notEqual(loaded[key], a[key], key); assert.notEqual(loaded[key], b[key], key);
-    assert.deepEqual(loaded[key].snapshot(), saved[key], key);
+    assert.deepEqual(loaded[key].snapshot(), saved.authorities[key], key);
   }
   assert.equal(loaded.targeting.currentTarget('hero'), null);
   assert.equal(loaded.targeting.currentTarget('foe'), null);

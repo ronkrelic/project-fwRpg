@@ -233,7 +233,7 @@ test('ui groups and achievements interleave in prescribed late restore order wit
   }
   const r = b.coordinator.restore(saved, services);
   assert.deepEqual(order, ['achievements', 'groups', 'ui', 'encounters']); assert.equal(r.ui.ready('hero'), null);
-  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), saved[key], key);
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), saved.authorities[key], key);
   assert.equal(r.groups.role('trail', 'friend'), 'healer'); assert.equal(r.groups.role('trail', 'hero'), null);
   assert.equal(r.achievements.has('hero', 'secret-victory'), true);
   const before = b.coordinator.save(); const bad = structuredClone(saved);

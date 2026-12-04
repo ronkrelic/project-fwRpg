@@ -228,7 +228,7 @@ test('groups and achievements interleave restore in order without replay or live
   for (const topic of ['achievement.earned', 'group.created', 'group.joined', 'group.roleAssigned']) b.events.subscribe(topic, p => seen.push(p));
   const r = b.coordinator.restore(saved, services);
   assert.deepEqual(order, ['achievements', 'groups', 'encounters']); assert.deepEqual(seen, []);
-  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), saved[key], key);
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), saved.authorities[key], key);
   assert.equal(r.groups.role('trail', 'hero'), null); assert.equal(r.groups.role('trail', 'friend'), 'healer');
   assert.deepEqual(r.achievements.list('hero'), ['survivor', 'secret-victory']);
   const before = b.coordinator.save(); const bad = structuredClone(saved);

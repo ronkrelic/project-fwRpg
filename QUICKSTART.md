@@ -36,7 +36,7 @@ Expected output:
 Before tick: 0 entities
 Spawned: entity:1 (traveler)
 Applied wishes: 1; time: 1000 ms
-Snapshot: {"entities":{"identity":{"prefix":"entity","nextSerial":2},"records":[{"identity":"entity:1","kind":"traveler"}]}}
+Snapshot: {"version":1,"authorities":{"entities":{"identity":{"prefix":"entity","nextSerial":2},"records":[{"identity":"entity:1","kind":"traveler"}]}}}
 ```
 
 Open [the commented example](tools/first-world.js). It composes an
