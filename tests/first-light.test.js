@@ -89,7 +89,7 @@ test('First Light: renderer subscribes before queued birth and reads the authori
   assert.match(scene, /host.subscribe\('entity.spawned'/); assert.match(scene, /entities.lookup\(record.identity\)/);
   assert.match(scene, /travelerPose\(world, identity, reducedMotion\(\)\)/);
   assert.match(scene, /host.subscribe\('entity.retired'/); assert.match(app, /world.host.tick\(/);
-  assert.match(app, /document.hidden/); assert.match(app, /Math.min\(100/);
+  assert.match(app, /document.hidden/); assert.match(app, /frameDelta\(now, previous\)/);
 });
 test('First Light: audio construction is silent and unsupported audio fails honestly', async () => {
   const audio = createAudio(); assert.equal(audio.enabled, true);
