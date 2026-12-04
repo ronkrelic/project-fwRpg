@@ -208,7 +208,7 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   const r = b.coordinator.restore(save, b.services);
   for (const key of Object.keys(r)) assert.notEqual(r[key], b[key], key);
   // Prove the entire twenty-five-entry graph, not only the new trophy case.
-  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save.authorities[key], key);
   assert.deepEqual(r.achievements.list('hero'), ['survivor']);
   assert.deepEqual(r.achievements.list('foe'), ['secret-victory']);
   assert.deepEqual(b.achievements.list('hero'), []);
@@ -219,15 +219,15 @@ test('rich save restores fresh linked authorities and continues the exact fight'
   assert.deepEqual(r.pools.snapshot(), a.pools.snapshot()); assert.equal(r.pools.read('hero', 'hp').current, 17.5);
   assert.deepEqual(r.leveling.snapshot(), { curve: 'growth', level: 2, xp: 12 });
   // Exact saved recipes must be retained, not stacked a second time.
-  assert.deepEqual(save.gathering, { cooldowns: [['spring', 45]] });
+  assert.deepEqual(save.authorities.gathering, { cooldowns: [['spring', 45]] });
   assert.deepEqual(r.gathering.snapshot(), a.gathering.snapshot());
   assert.equal(r.gathering.canHarvest('spring').remainingMs, 45);
-  assert.deepEqual(save.talents.owned, ['steadfast']);
-  assert.deepEqual(save.learned, { known: [{ key: 'insight', reason: 'trainer' }, { key: 'rally', reason: 'talent:steadfast' }] });
+  assert.deepEqual(save.authorities.talents.owned, ['steadfast']);
+  assert.deepEqual(save.authorities.learned, { known: [{ key: 'insight', reason: 'trainer' }, { key: 'rally', reason: 'talent:steadfast' }] });
   assert.deepEqual(r.learned.snapshot(), a.learned.snapshot());
   assert.deepEqual(r.learned.known(), ['insight', 'rally']);
   // Only numbers persist; the restored rank comes from injected authored tables.
-  assert.deepEqual(save.factions, { standings: [{ key: 'guild', value: 65 }] });
+  assert.deepEqual(save.authorities.factions, { standings: [{ key: 'guild', value: 65 }] });
   assert.deepEqual(r.factions.snapshot(), a.factions.snapshot());
   assert.equal(r.factions.rep('guild'), 65); assert.equal(r.factions.rank('guild'), 'friendly');
   assert.equal(b.factions.rep('guild'), 0);
@@ -258,7 +258,7 @@ test('default data excludes transient services and documents all eighteen fresh 
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   for (const key of ['combat', 'events', 'random', 'clock', 'conversation']) {
     assert.equal(DEFAULT_MANIFEST.saveOrder.includes(key), false);
-    assert.equal(Object.hasOwn(world().coordinator.save(), key), false);
+    assert.equal(Object.hasOwn(world().coordinator.save().authorities, key), false);
   }
   assert.equal(DEFAULT_MANIFEST.saveOrder[0], 'abilities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
@@ -279,7 +279,7 @@ test('snapshot failure returns no partial save, emits nothing, and releases the 
   }]) });
   assert.throws(() => { output = c.save(); }, /snapshot broke/);
   assert.equal(output, undefined); assert.deepEqual(seen, []);
-  fail = false; assert.deepEqual(c.save(), { first: { n: 1 }, last: {} }); assert.equal(seen.length, 1);
+  fail = false; assert.deepEqual(c.save(), { version: 1, authorities: { first: { n: 1 }, last: {} } }); assert.equal(seen.length, 1);
 });
 
 test('lossy JSON, cycles, symbols, sparse arrays and accessor values are rejected', () => {
@@ -312,10 +312,10 @@ test('manifest validation rejects asymmetric orders, duplicates, unknowns and in
 test('shape failures run no restores; late built-in preflight failure changes no live authority', () => {
   let calls = 0; const events = new EventBus();
   const c = new SaveGame({ events, manifest: manifest([{ ...pair('x'), restore: () => { calls++; } }]) });
-  for (const invalid of [null, [], 1, new Map(), {}, { x: {}, extra: {} }]) assert.throws(() => c.restore(invalid));
+  for (const invalid of [null, [], 1, new Map(), {}, { version: 1, authorities: { x: {}, extra: {} } }, { version: 1, authorities: {} }]) assert.throws(() => c.restore(invalid));
   assert.equal(calls, 0);
   const a = world(); const b = world(false); const save = a.coordinator.save();
-  const before = b.coordinator.save(); save.encounters.encounter.turnIndex = 999;
+  const before = b.coordinator.save(); save.authorities.encounters.encounter.turnIndex = 999;
   let notices = 0; b.events.subscribe('savegame.restored', () => notices++);
   assert.throws(() => b.coordinator.restore(save, b.services), /preflight failed at encounters/);
   assert.deepEqual(b.coordinator.save(), before); assert.equal(notices, 0);
@@ -357,13 +357,13 @@ test('in-place success returns the original instance; manifests and empty saves 
   const a = new SaveGame({ events, manifest: manifest([adapter]) });
   const b = new SaveGame({ events, manifest: manifest([pair('other')]) });
   assert.equal(a.restore(a.save()).old, original); assert.equal(original.n, 3);
-  assert.deepEqual(b.save(), { other: { n: 1 } }); assert.throws(() => b.restore(a.save()), /Unexpected/);
+  assert.deepEqual(b.save(), { version: 1, authorities: { other: { n: 1 } } }); assert.throws(() => b.restore(a.save()), /Unexpected/);
   const empty = new SaveGame({ events, manifest: manifest([]) });
-  assert.deepEqual(empty.save(), {}); assert.deepEqual(empty.restore({}), {});
+  assert.deepEqual(empty.save(), { version: 1, authorities: {} }); assert.deepEqual(empty.restore({ version: 1, authorities: {} }), {});
   assert.deepEqual(notices.slice(-2), [['savegame.saved', { keys: [] }], ['savegame.restored', { keys: [] }]]);
   // Special JSON keys must remain own data properties without changing prototypes.
   const special = new SaveGame({ events, manifest: manifest([pair('__proto__')]) });
-  const s = special.save(); assert.equal(Object.hasOwn(s, '__proto__'), true);
+  const s = special.save(); assert.equal(Object.hasOwn(s.authorities, '__proto__'), true);
   assert.deepEqual(special.restore(s).__proto__, { n: 1 }); assert.equal(Object.getPrototypeOf(s), Object.prototype);
 });
 
@@ -418,14 +418,14 @@ test('full eighteen-entry save restores character first and binds live identity 
     const old = services[key];
     services[key] = restored => {
       order.push(key);
-      if (!['entities', 'character'].includes(key)) assert.deepEqual(restored.character.who(), save.character);
+      if (!['entities', 'character'].includes(key)) assert.deepEqual(restored.character.who(), save.authorities.character);
       return typeof old === 'function' ? old(restored) : old;
     };
   }
   const r = b.coordinator.restore(save, services);
   assert.equal(order[0], 'entities'); assert.equal(order[1], 'character'); assert.equal(order.at(-1), 'encounters');
-  assert.deepEqual(save.character, { name: 'Hero', race: 'elf', class: 'warrior' });
-  assert.deepEqual(r.character.who(), save.character); assert.ok(Object.isFrozen(r.character.who()));
+  assert.deepEqual(save.authorities.character, { name: 'Hero', race: 'elf', class: 'warrior' });
+  assert.deepEqual(r.character.who(), save.authorities.character); assert.ok(Object.isFrozen(r.character.who()));
   assert.equal(r.stats.get('heritage'), 3);
   for (const source of ['race:elf', 'class:warrior']) {
     assert.equal(r.stats.snapshot().modifiers.filter(m => m.source === source).length, 1);
@@ -448,10 +448,10 @@ test('full save carries stacked rounds, rebased clock and indefinite conditions 
   const save = a.coordinator.save(); const seen = [];
   b.events.subscribe('condition.applied', p => seen.push(p));
   b.events.subscribe('stat.changed', p => seen.push(p));
-  assert.equal(save.conditions.entries.length, 3);
-  assert.deepEqual(save.conditions.entries.map(e => e.remaining), [{ rounds: 2 }, { ms: 55 }, null]);
+  assert.equal(save.authorities.conditions.entries.length, 3);
+  assert.deepEqual(save.authorities.conditions.entries.map(e => e.remaining), [{ rounds: 2 }, { ms: 55 }, null]);
   const r = b.coordinator.restore(save, b.services);
-  assert.deepEqual(r.conditions.snapshot(), save.conditions);
+  assert.deepEqual(r.conditions.snapshot(), save.authorities.conditions);
   assert.equal(r.conditions.detail('ache').stacks, 2);
   assert.equal(r.stats.get('heritage'), 10);
   assert.equal(r.stats.snapshot().modifiers.filter(m => m.source.startsWith('condition:')).length, 3);
@@ -478,7 +478,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
       order.push(key);
       if (key === 'conditions') assert.equal(restored.achievements, undefined);
       else {
-        assert.deepEqual(restored.conditions.snapshot(), save.conditions);
+        assert.deepEqual(restored.conditions.snapshot(), save.authorities.conditions);
         assert.equal(restored.stats.get('heritage'), a.stats.get('heritage'));
       }
       return b.services[key];
@@ -488,7 +488,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(save)), services);
   assert.deepEqual(order, ['conditions', 'achievements']); assert.deepEqual(seen, []);
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
-  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save[key], key);
+  for (const { key } of DEFAULT_MANIFEST.entries) assert.deepEqual(r[key].snapshot(), save.authorities[key], key);
   const trophies = r.achievements.snapshot(); r.conditions.advanceRounds(2);
   assert.deepEqual(r.achievements.snapshot(), trophies);
   const conditions = r.conditions.snapshot(); r.achievements.earn('foe', 'survivor');
@@ -498,7 +498,7 @@ test('achievements interleave conditions restore across the complete eighteen-en
   assert.equal(b.achievements.has('foe', 'survivor'), false);
   // A late trophy-case refusal cannot mutate already-staged or live conditions.
   const old = b.coordinator.save(); const bad = structuredClone(save);
-  bad.achievements.characters[0].earned.push('unknown');
+  bad.authorities.achievements.characters[0].earned.push('unknown');
   assert.throws(() => b.coordinator.restore(bad, b.services), /achievements/);
   assert.deepEqual(b.coordinator.save(), old);
 });
@@ -512,7 +512,7 @@ test('entity population joins default world save early, fresh and silent', () =>
   assert.equal(DEFAULT_MANIFEST.restoreOrder[0], 'entities');
   assert.equal(DEFAULT_MANIFEST.restoreOrder.at(-1), 'encounters');
   assert.notEqual(r.entities, b.entities); assert.equal(b.entities.count(), 0);
-  assert.deepEqual(r.entities.snapshot(), saved.entities); assert.equal(r.entities.count(), 2);
+  assert.deepEqual(r.entities.snapshot(), saved.authorities.entities); assert.equal(r.entities.count(), 2);
   assert.equal(r.entities.exists('entity:1'), false); assert.deepEqual(seen, []);
   assert.equal(r.entities.spawn('rat'), 'entity:4'); assert.equal(seen.length, 1);
 });
@@ -523,9 +523,9 @@ test('minds whole-world restore preserves cursor, binds fresh entities and clean
   // A stale supplied population must be overridden by the staged entity authority.
   b.services.minds.entities = b.entities;
   const saved = a.coordinator.save();
-  assert.deepEqual(saved.minds, { states: [['entity:2', 'alert']] });
+  assert.deepEqual(saved.authorities.minds, { states: [['entity:2', 'alert']] });
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
-  assert.notEqual(r.minds, b.minds); assert.deepEqual(r.minds.snapshot(), saved.minds);
+  assert.notEqual(r.minds, b.minds); assert.deepEqual(r.minds.snapshot(), saved.authorities.minds);
   assert.deepEqual(b.minds.snapshot(), { states: [] }); assert.deepEqual(seen, []);
   assert.deepEqual(r.minds.think('entity:2'), { verb: 'attack' }); assert.deepEqual(seen, []);
   assert.deepEqual(r.minds.think('entity:2', { flags: { safe: true } }), { verb: 'wait' });
@@ -533,7 +533,7 @@ test('minds whole-world restore preserves cursor, binds fresh entities and clean
   r.entities.retire('entity:2'); assert.deepEqual(r.minds.snapshot(), { states: [] });
   assert.equal(seen.length, 1);
   assert.throws(() => r.minds.think('entity:2'), /minds.think.*live population/);
-  assert.deepEqual(a.minds.snapshot(), saved.minds); assert.equal(a.entities.exists('entity:2'), true);
+  assert.deepEqual(a.minds.snapshot(), saved.authorities.minds); assert.equal(a.entities.exists('entity:2'), true);
 });
 
 test('minds manifest keeps every earlier relative save and restore dependency', () => {
@@ -549,12 +549,12 @@ test('settlements whole-world restore binds fresh population silently and preser
   for (const topic of ['founded', 'updated', 'joined', 'left', 'offered', 'removed', 'dissolved']) b.events.subscribe('settlement.' + topic, x => seen.push(x));
   b.services.settlements.entities = b.entities; // Deliberately stale: adapter MUST override.
   const r = b.coordinator.restore(saved, b.services);
-  assert.notEqual(r.settlements, b.settlements); assert.deepEqual(r.settlements.snapshot(), saved.settlements);
+  assert.notEqual(r.settlements, b.settlements); assert.deepEqual(r.settlements.snapshot(), saved.authorities.settlements);
   assert.equal(b.settlements.count(), 0); assert.deepEqual(seen, []);
   assert.deepEqual(r.settlements.members('settlement:1'), ['entity:2']);
   assert.deepEqual(r.settlements.services('settlement:1'), [{ name: 'rest', parameters: { opaque: [1, null] } }]);
   r.entities.retire('entity:2'); assert.deepEqual(r.settlements.members('settlement:1'), []); assert.deepEqual(seen, []);
-  assert.deepEqual(a.settlements.snapshot(), saved.settlements);
+  assert.deepEqual(a.settlements.snapshot(), saved.authorities.settlements);
   assert.equal(r.settlements.found({ name: 'Next', kind: 'town' }), 'settlement:2');
 });
 test('settlements manifest preserves all earlier relative dependencies and encounters last', () => {
@@ -572,11 +572,11 @@ test('mounts whole-world restore preserves cargo silently and binds fresh popula
   for (const topic of ['bonded', 'updated', 'released']) b.events.subscribe('mount.' + topic, row => seen.push(row));
   b.services.mounts.entities = b.entities;
   const r = b.coordinator.restore(saved, b.services);
-  assert.notEqual(r.mounts, b.mounts); assert.deepEqual(r.mounts.snapshot(), saved.mounts);
+  assert.notEqual(r.mounts, b.mounts); assert.deepEqual(r.mounts.snapshot(), saved.authorities.mounts);
   assert.deepEqual(r.mounts.lookup('entity:2'), { owner: 'hero', mount: 'entity:2', cargo: { name: 'Ash', trust: ['authored', 0, null] } });
   assert.equal(b.mounts.count(), 0); assert.deepEqual(seen, []);
   r.entities.retire('entity:2'); assert.deepEqual(r.mounts.snapshot(), { bonds: [] }); assert.deepEqual(seen, []);
-  assert.deepEqual(a.mounts.snapshot(), saved.mounts); assert.equal(a.entities.exists('entity:2'), true);
+  assert.deepEqual(a.mounts.snapshot(), saved.authorities.mounts); assert.equal(a.entities.exists('entity:2'), true);
 });
 test('mounts manifest adds twenty-fiveth authority preserving every prior dependency and encounters last', () => {
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
@@ -591,15 +591,15 @@ test('pets whole-world restore preserves bonds cargo and active selection silent
   for (const topic of ['bonded', 'updated', 'released', 'selected']) b.events.subscribe('pet.' + topic, row => seen.push(row));
   b.services.pets.entities = b.entities;
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
-  assert.notEqual(r.pets, b.pets); assert.deepEqual(r.pets.snapshot(), saved.pets);
+  assert.notEqual(r.pets, b.pets); assert.deepEqual(r.pets.snapshot(), saved.authorities.pets);
   assert.deepEqual(r.pets.lookup('entity:2'), { owner: 'hero', pet: 'entity:2', cargo: { name: 'Ember', opaque: [false, 0, null] } });
   assert.equal(r.pets.active('hero'), 'entity:2'); assert.equal(b.pets.active('hero'), null); assert.deepEqual(seen, []);
   r.entities.retire('entity:2'); assert.deepEqual(r.pets.snapshot(), { bonds: [], selections: [] }); assert.deepEqual(seen, []);
-  assert.deepEqual(a.pets.snapshot(), saved.pets);
+  assert.deepEqual(a.pets.snapshot(), saved.authorities.pets);
 });
 test('pets whole-world corrupt active selection fails named preflight without changing receiver', () => {
   const a = world(); const saved = a.coordinator.save(); const b = world(false);
-  saved.pets.selections = ['item:1'];
+  saved.authorities.pets.selections = ['item:1'];
   assert.throws(() => b.coordinator.restore(saved, b.services), error => /pets/.test(error.message) && /pets.restore/.test(error.cause.message));
   assert.deepEqual(b.pets.snapshot(), { bonds: [], selections: [] });
 });
@@ -608,4 +608,132 @@ test('pets manifest adds twenty-fifth authority after entities preserving all ea
   assert.ok(DEFAULT_MANIFEST.restoreOrder.indexOf('entities') < DEFAULT_MANIFEST.restoreOrder.indexOf('pets'));
   assert.deepEqual(DEFAULT_MANIFEST.saveOrder.filter(x => x !== 'pets'), ["abilities","entities","pools","stats","talents","learned","items","equipment","leveling","slayer","quests","trading","gathering","dialogue","factions","character","conditions","achievements","groups","ui","minds","settlements","mounts","encounters"]);
   assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.filter(x => x !== 'pets'), ["entities","character","conditions","items","stats","equipment","leveling","talents","learned","pools","abilities","slayer","quests","trading","gathering","dialogue","factions","achievements","groups","ui","minds","settlements","mounts","encounters"]);
+});
+
+/** Versioning belongs to SaveGame, independent of authority-specific schemas. */
+test('save versioning: fresh stamps and same-version restore keep authority namespace exact', () => {
+  const events = new EventBus();
+  const c = new SaveGame({ events, manifest: manifest([pair('version'), pair('authorities')]) });
+  const saved = c.save();
+  assert.deepEqual(saved, { version: 1, authorities: { version: { n: 1 }, authorities: { n: 1 } } });
+  assert.deepEqual(c.restore(saved), saved.authorities);
+  saved.authorities.version.n = 99;
+  assert.equal(c.save().authorities.version.n, 1);
+});
+
+test('save versioning: missing unknown newer and invalid stamps refuse before any preflight or apply', () => {
+  const events = new EventBus(), calls = []; let live = 7;
+  const c = new SaveGame({ events, version: 3, manifest: manifest([{ key: 'x', mode: 'inPlace',
+    snapshot: () => ({ n: live }), preflight: () => calls.push('preflight'),
+    restore: s => { calls.push('apply'); live = s.n; return live; } }]) });
+  const restored = []; events.subscribe('savegame.restored', p => restored.push(p));
+  const bad = [
+    [{ authorities: { x: { n: 99 } } }, /version missing/],
+    [{ version: 1, authorities: { x: { n: 99 } } }, /Unknown.*no migration path/],
+    [{ version: 4, authorities: { x: { n: 99 } } }, /newer than supported 3/],
+    ...[0, -1, 1.5, '3', null, Number.MAX_SAFE_INTEGER + 1].map(version =>
+      [{ version, authorities: { x: { n: 99 } } }, /positive safe integer/])
+  ];
+  for (const [state, reason] of bad) {
+    assert.throws(() => c.restore(state), reason);
+    assert.equal(live, 7); assert.deepEqual(calls, []); assert.deepEqual(restored, []);
+  }
+  assert.deepEqual(c.restore(c.save()), { x: 7 }); // Rejection releases the busy guard.
+});
+
+test('save versioning: closed envelope and data-only input reject without reading accessors', () => {
+  const events = new EventBus(); const c = new SaveGame({ events, manifest: manifest([]) });
+  let reads = 0;
+  for (const state of [{ version: 1 }, { version: 1, authorities: {}, extra: true },
+    { version: 1, authorities: [] }, { get version() { reads++; return 1; }, authorities: {} }]) {
+    assert.throws(() => c.restore(state));
+  }
+  assert.equal(reads, 0); assert.deepEqual(c.restore(c.save()), {});
+});
+
+test('save versioning: maker migration transforms old shape before current validation without rewriting input', () => {
+  const events = new EventBus(), calls = [];
+  const old = { version: 1, authorities: { oldCount: 4 } }, before = structuredClone(old);
+  const c = new SaveGame({ events, version: 2, manifest: manifest([{ key: 'x',
+    snapshot: () => ({ n: 4 }), restore: s => { assert.equal(typeof s.n, 'number'); calls.push('restore'); return s; } }]),
+    migrations: [{ from: 1, to: 2, migrate: s => { calls.push('migrate'); return { x: { n: s.oldCount } }; } }] });
+  assert.deepEqual(c.restore(old), { x: { n: 4 } });
+  assert.deepEqual(calls, ['migrate', 'restore']); assert.deepEqual(old, before);
+  assert.equal(c.save().version, 2); calls.length = 0;
+  assert.deepEqual(c.restore(c.save()), { x: { n: 4 } }); assert.deepEqual(calls, ['restore']);
+});
+
+test('save versioning: ordered adjacent steps copy declarations and detach each intermediate result', () => {
+  const events = new EventBus(), order = []; let intermediate;
+  const steps = [
+    { from: 1, to: 2, migrate: s => { order.push(1); intermediate = { count: s.old + 1 }; return intermediate; } },
+    { from: 2, to: 3, migrate: s => { order.push(2); s.count *= 2; return { x: { n: s.count } }; } }
+  ];
+  const c = new SaveGame({ events, version: 3, manifest: manifest([pair('x')]), migrations: steps });
+  steps[0].migrate = () => { throw new Error('later authoring edit'); }; steps.length = 0;
+  const old = { version: 1, authorities: { old: 4 } };
+  const r = c.restore(old);
+  assert.deepEqual(order, [1, 2]); assert.deepEqual(r, { x: { n: 10 } });
+  assert.deepEqual(intermediate, { count: 5 }); assert.deepEqual(old, { version: 1, authorities: { old: 4 } });
+  intermediate.count = 999; assert.equal(r.x.n, 10);
+});
+
+for (const [name, migrate] of [
+  ['throw', () => { throw new Error('maker step broke'); }],
+  ['undefined', () => undefined], ['array', () => []], ['promise', () => Promise.resolve({ x: { n: 1 } })],
+  ['function', () => ({ x: () => 1 })], ['lossy number', () => ({ x: NaN })],
+  ['accessor', () => ({ get x() { throw new Error('must not run'); } })],
+  ['cycle', () => { const s = {}; s.x = s; return s; }]
+]) test('save versioning: bad migration ' + name + ' fails loudly before live apply', () => {
+  const events = new EventBus(), calls = []; let live = 7;
+  const c = new SaveGame({ events, version: 2, migrations: [{ from: 1, to: 2, migrate }],
+    manifest: manifest([{ key: 'x', mode: 'inPlace', snapshot: () => ({ n: live }),
+      preflight: () => calls.push('check'), restore: s => { live = s.n; calls.push('apply'); } }]) });
+  const source = { version: 1, authorities: { old: 4 } }, before = structuredClone(source);
+  assert.throws(() => c.restore(source), /migration 1 -> 2 failed: .+/);
+  assert.equal(live, 7); assert.deepEqual(calls, []); assert.deepEqual(source, before);
+  assert.equal(c.save().version, 2);
+});
+
+test('save versioning: missing route never runs a suffix migration', () => {
+  let calls = 0; const events = new EventBus();
+  const c = new SaveGame({ events, version: 3, manifest: manifest([]),
+    migrations: [{ from: 2, to: 3, migrate: s => { calls++; return s; } }] });
+  assert.throws(() => c.restore({ version: 1, authorities: {} }), /Unknown.*no migration path/);
+  assert.equal(calls, 0);
+});
+
+test('save versioning: transformed authorities still require exact keys and all preflights before apply', () => {
+  const events = new EventBus(), calls = [];
+  const entries = ['a', 'b'].map(key => ({ key, mode: 'inPlace', snapshot: () => ({ n: 1 }),
+    preflight: s => { calls.push('check:' + key); if (typeof s.n !== 'number') throw new Error('number required'); },
+    restore: s => { calls.push('apply:' + key); return s; } }));
+  for (const [authorities, reason] of [[{ a: { n: 2 }, b: { n: 'bad' } }, /preflight failed at b/],
+    [{ a: { n: 2 } }, /Missing save key: b/], [{ a: {}, b: {}, extra: {} }, /Unexpected save key/]]) {
+    calls.length = 0;
+    const c = new SaveGame({ events, version: 2, manifest: manifest(entries),
+      migrations: [{ from: 1, to: 2, migrate: () => authorities }] });
+    assert.throws(() => c.restore({ version: 1, authorities: {} }), reason);
+    assert.equal(calls.some(s => s.startsWith('apply:')), false);
+  }
+});
+
+test('save versioning: invalid target versions and unordered duplicate skipped or incomplete declarations refuse', () => {
+  const events = new EventBus(), m = manifest([]), step = (from, to) => ({ from, to, migrate: s => s });
+  for (const version of [0, -1, 1.5, '1', null, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => new SaveGame({ events, manifest: m, version }), /positive safe integer/);
+  }
+  for (const migrations of [null, {}, [step(1, 3)], [step(1, 2), step(1, 2)],
+    [step(2, 3), step(1, 2)], [step(0, 1)], [step(1, 2)], [step(3, 4)],
+    [{ from: 1, to: 2, migrate: 'not code' }], [{ ...step(2, 3), extra: true }]]) {
+    assert.throws(() => new SaveGame({ events, manifest: m, version: 3, migrations }), /migration/i);
+  }
+});
+
+test('save versioning: migration reentry refuses and failure releases coordinator guard', () => {
+  const events = new EventBus(); let c;
+  c = new SaveGame({ events, version: 2, manifest: manifest([]),
+    migrations: [{ from: 1, to: 2, migrate: () => c.save() }] });
+  assert.throws(() => c.restore({ version: 1, authorities: {} }), /migration 1 -> 2 failed:.*already in progress/);
+  assert.deepEqual(c.save(), { version: 2, authorities: {} });
 });

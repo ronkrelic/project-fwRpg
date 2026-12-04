@@ -292,7 +292,7 @@ test('ConsensusHost: unclean departure is explicit and unanimously approved, not
 test('ConsensusHost: save round trip contains only authorities, never peer or lockstep residue', async t => {
   const f = await mesh(t, 2); await f.advance(1);
   const save = f.ps[0].host.snapshot();
-  assert.deepEqual(Object.keys(save), ['entities', 'stats', 'leveling', 'minds']);
+  assert.deepEqual(Object.keys(save.authorities), ['entities', 'stats', 'leveling', 'minds']);
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   const fresh = world(); Object.assign(fresh, fresh.savegame.restore(JSON.parse(JSON.stringify(save))));
   options(fresh);

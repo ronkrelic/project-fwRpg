@@ -109,7 +109,7 @@ function world(populate = true) {
   // Reputation is an independent character authority, not a derived story flag.
   registerFaction(registry, { key: 'guild', name: 'Guild' });
   const factions = new FactionSystem({ registry, events });
-  // An untimed grant never runs during restore; only this node's cooldown is saved.
+  // An untimed grant never runs during restore; only this node's cooldown is saved.authorities.
   registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
   const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
   // Orthogonal modifiers keep the established combat assertions unchanged.
@@ -193,13 +193,13 @@ test('ui whole twenty-authority round trip preserves bindings and discards ready
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.deepEqual(DEFAULT_MANIFEST.saveOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
   assert.deepEqual(DEFAULT_MANIFEST.restoreOrder.slice(-8), ['achievements', 'groups', 'ui', 'minds', 'settlements', 'mounts', 'pets', 'encounters']);
-  assert.equal(a.ui.ready('hero').slot, 2); assert.equal(Object.hasOwn(saved.ui, 'selected'), false);
+  assert.equal(a.ui.ready('hero').slot, 2); assert.equal(Object.hasOwn(saved.authorities.ui, 'selected'), false);
   const seen = [];
   for (const topic of ['hotbar.bound', 'hotbar.selected', 'hotbar.unbound', 'hotbar.cleared', 'group.created', 'achievement.earned']) b.events.subscribe(topic, p => seen.push(p));
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
   for (const { key } of DEFAULT_MANIFEST.entries) {
     assert.notEqual(r[key], a[key], key); assert.notEqual(r[key], b[key], key);
-    assert.deepEqual(r[key].snapshot(), saved[key], key);
+    assert.deepEqual(r[key].snapshot(), saved.authorities[key], key);
   }
   assert.deepEqual(seen, []); assert.equal(r.ui.ready('hero'), null);
   assert.equal(r.groups.currentGroup('hero'), 'trail'); assert.equal(r.achievements.has('hero', 'survivor'), true);
@@ -225,9 +225,9 @@ test('ui groups and achievements interleave in prescribed late restore order wit
     const supplied = services[key];
     services[key] = r => {
       order.push(key);
-      if (key === 'groups') assert.deepEqual(r.achievements.snapshot(), saved.achievements);
-      if (key === 'ui') { assert.deepEqual(r.groups.snapshot(), saved.groups); assert.deepEqual(r.learned.snapshot(), saved.learned); }
-      if (key === 'encounters') assert.deepEqual(r.ui.snapshot(), saved.ui);
+      if (key === 'groups') assert.deepEqual(r.achievements.snapshot(), saved.authorities.achievements);
+      if (key === 'ui') { assert.deepEqual(r.groups.snapshot(), saved.authorities.groups); assert.deepEqual(r.learned.snapshot(), saved.authorities.learned); }
+      if (key === 'encounters') assert.deepEqual(r.ui.snapshot(), saved.authorities.ui);
       return typeof supplied === 'function' ? supplied(r) : supplied;
     };
   }
@@ -237,7 +237,7 @@ test('ui groups and achievements interleave in prescribed late restore order wit
   assert.equal(r.groups.role('trail', 'friend'), 'healer'); assert.equal(r.groups.role('trail', 'hero'), null);
   assert.equal(r.achievements.has('hero', 'secret-victory'), true);
   const before = b.coordinator.save(); const bad = structuredClone(saved);
-  bad.ui.sections.hotbar.characters[0].bindings[2].serial = 'absent';
+  bad.authorities.ui.sections.hotbar.characters[0].bindings[2].serial = 'absent';
   assert.throws(() => b.coordinator.restore(bad, b.services), /preflight failed at ui/);
   assert.deepEqual(b.coordinator.save(), before);
 });

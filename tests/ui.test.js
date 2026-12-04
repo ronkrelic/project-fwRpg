@@ -100,11 +100,11 @@ test('ui: custom SaveGame composition restores all three authorities and fresh s
   w.ui.hotbar.bind(hero,2,{kind:'item',serial:token.serial}); w.ui.hotbar.select(hero,2);
   w.near(); w.combat.attack('alice',{identity:hero,target:w.ids[1],id:'saved-hit',attackKey:'hit'});
   const coordinator = saveInterface(w), saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.ok(saved.movement); assert.ok(saved.combat); assert.ok(saved.ui.sections.hotbar);
+  assert.ok(saved.authorities.movement); assert.ok(saved.authorities.combat); assert.ok(saved.authorities.ui.sections.hotbar);
   const r = coordinator.restore(saved, { movement:{clock:w.clock}, combat:{clock:w.clock},
     ui: restored => ({ learned:restored.learned, events:w.events, ledger:w.items }) });
-  assert.deepEqual(r.ui.snapshot(),saved.ui); assert.equal(r.ui.hotbar.ready(hero),null);
-  assert.deepEqual(r.movement.snapshot(),saved.movement); assert.deepEqual(r.combat.snapshot(),saved.combat);
+  assert.deepEqual(r.ui.snapshot(),saved.authorities.ui); assert.equal(r.ui.hotbar.ready(hero),null);
+  assert.deepEqual(r.movement.snapshot(),saved.authorities.movement); assert.deepEqual(r.combat.snapshot(),saved.authorities.combat);
   r.items.removeInstance(token.serial); assert.equal(r.ui.hotbar.list(hero)[2].binding,null);
   assert.ok(w.items.getInstance(token.serial)); assert.equal(w.ui.hotbar.occupied(hero).length,1);
 });
@@ -123,7 +123,7 @@ for (const Host of [LocalHost,ServerHost]) test('ui: '+Host.name+' composes real
   assert.equal(w.movement.lookup(hero).position.x,2);
   host.submit({controller:'alice',operation:'attack',payload:{identity:hero,target:w.ids[1],id:'host-hit',attackKey:'hit'}});
   host.tick(0); assert.equal(w.pools.read(w.ids[1],'health').current,6);
-  assert.deepEqual(host.snapshot().ui,w.ui.snapshot());
+  assert.deepEqual(host.snapshot().authorities.ui,w.ui.snapshot());
   if(host.stop) host.stop();
 });
 

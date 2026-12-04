@@ -244,7 +244,7 @@ test('behavior: opt-in manifest validates dependencies and leaves DEFAULT_MANIFE
   const w=world(), before=JSON.stringify(DEFAULT_MANIFEST), empty={entries:[],saveOrder:[],restoreOrder:[]};
   assert.throws(()=>withBehavior(empty,w.behavior),/requires/);
   assert.deepEqual(empty,{entries:[],saveOrder:[],restoreOrder:[]});
-  const saved=saving(w).save(); assert.ok(saved.behavior); assert.ok(saved.minds); assert.ok(saved.ui);
+  const saved=saving(w).save(); assert.ok(saved.authorities.behavior); assert.ok(saved.authorities.minds); assert.ok(saved.authorities.ui);
   assert.equal(JSON.stringify(DEFAULT_MANIFEST),before); assert.equal(DEFAULT_MANIFEST.entries.some(e=>e.key==='behavior'),false);
 });
 for (const Host of [LocalHost,ServerHost]) test('behavior: '+Host.name+' composes real movement combat ui and minds', () => {
@@ -253,5 +253,23 @@ for (const Host of [LocalHost,ServerHost]) test('behavior: '+Host.name+' compose
   host.tick(0); assert.equal(w.movement.lookup(w.ids[0]).position.x,0);
   host.tick(1000); assert.equal(w.movement.lookup(w.ids[0]).position.x,2);
   assert.equal(w.pools.read(w.ids[1],'vital').current,6); assert.deepEqual(w.ui.snapshot(),belt);
-  const save=host.snapshot(); assert.equal(save.minds.states[0][1],'strike'); assert.ok(save.behavior); assert.ok(save.ui);
+  const save=host.snapshot(); assert.equal(save.authorities.minds.states[0][1],'strike'); assert.ok(save.authorities.behavior); assert.ok(save.authorities.ui);
+});
+
+/** The envelope must not change any peer's mid-operation continuation policy. */
+test('save versioning: version one resumes real behavior movement combat UI and minds exactly', () => {
+  const w = world(); w.behavior.tick(); advance(w, 250);
+  const sg = saving(w), saved = JSON.parse(JSON.stringify(sg.save()));
+  assert.equal(saved.version, 1); assert.deepEqual(Object.keys(saved), ['version', 'authorities']);
+  assert.ok(saved.authorities.movement.records[0].transit);
+  assert.ok(saved.authorities.behavior.records[0].sequence > 0);
+  for (const key of ['ui', 'behavior', 'minds', 'movement', 'combat']) {
+    assert.deepEqual(saved.authorities[key], w[key].snapshot());
+  }
+  const r = reload(w, sg, saved); assert.deepEqual(picture(r), picture(w));
+  for (const ms of [250, 500]) { assert.deepEqual(advance(r, ms), advance(w, ms)); assert.deepEqual(picture(r), picture(w)); }
+  const cooldownSave = saving(r).save();
+  assert.ok(cooldownSave.authorities.combat.records[0].remaining > 0);
+  const again = reload(r, saving(r), cooldownSave);
+  for (const ms of [300, 700]) { assert.deepEqual(advance(again, ms), advance(r, ms)); assert.deepEqual(picture(again), picture(r)); }
 });

@@ -164,11 +164,11 @@ test('movement: SaveGame roundtrip mid-transit preserves position remaining rout
   const w = world(), a = w.spawn('alice', 4);
   w.movement.move('alice', { identity: a, id: 'saved', speed: 2, waypoints: [p(2), p(6)] });
   w.advance(1500); const savegame = saving(w), save = JSON.parse(JSON.stringify(savegame.save()));
-  assert.deepEqual(save.movement.records[0].position, p(3));
-  assert.deepEqual(save.movement.records[0].transit.waypoints, [p(6)]);
+  assert.deepEqual(save.authorities.movement.records[0].position, p(3));
+  assert.deepEqual(save.authorities.movement.records[0].transit.waypoints, [p(6)]);
   const clock = new ManualClock(900000), count = w.trace.length;
   const restored = savegame.restore(save, { movement: { clock } });
-  assert.deepEqual(restored.movement.snapshot(), save.movement);
+  assert.deepEqual(restored.movement.snapshot(), save.authorities.movement);
   assert.notEqual(restored.entities, w.entities);
   assert.equal(w.trace.length, count); // No movement lifecycle events during restore.
   assert.equal(restored.movement.tick(), 0); // No offline catch-up.
@@ -246,7 +246,7 @@ for (const Host of [LocalHost, ServerHost]) {
     assert.deepEqual(w.movement.lookup(identity).position, p(2));
     host.tick(4000); assert.equal(w.movement.lookup(identity).transit, null);
     assert.deepEqual(w.trace.map(e => e.topic), ['started', 'waypointReached', 'arrived']);
-    assert.deepEqual(host.snapshot().movement, w.movement.snapshot());
+    assert.deepEqual(host.snapshot().authorities.movement, w.movement.snapshot());
   });
 }
 

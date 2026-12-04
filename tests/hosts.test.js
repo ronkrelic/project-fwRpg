@@ -208,7 +208,7 @@ test('hosts: pending wishes, validation, subscriptions and session rhythm leave 
   w.host.submit({ operation: 'xp', amount: 20 });
   assert.deepEqual(w.host.snapshot(), before); assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   assert.equal(DEFAULT_MANIFEST.entries.some(e => /host|session|connection|runner/i.test(e.key)), false);
-  assert.deepEqual(Object.keys(before), ['entities', 'stats', 'leveling', 'minds']);
+  assert.deepEqual(Object.keys(before.authorities), ['entities', 'stats', 'leveling', 'minds']);
   const fresh = world(); Object.assign(fresh, fresh.savegame.restore(w.host.snapshot())); connect(fresh);
   assert.equal(fresh.host.tick(0), 0); assert.equal(fresh.leveling.level, 1);
 });

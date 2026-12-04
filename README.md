@@ -2800,3 +2800,76 @@ tests/behavior.test.js: real movement.lookup progress, combat-to-pool damage,
 authored flee, deterministic replay, mid-behavior SaveGame continuation and both
 hosts alongside real movement/combat/UI. The owner's local walk remains the
 true acceptance test.
+
+## SaveGame versioning — maker futures, not framework legacy compatibility
+
+SaveGame now writes exactly "{ version: 1, authorities: { key: snapshot } }"
+(the quotes here are prose, not part of the saved object). Previously it wrote
+the bare authority map. The 25 default authority snapshots and their nested
+formats are unchanged; metadata lives outside their namespace. No new system
+is added: the census stays 36. DEFAULT_MANIFEST, hosts and the opt-in movement,
+combat, UI and behavior adapters retain their ordering and dependency contracts.
+
+Restore accepts only the configured positive safe-integer version, or an older
+version with an explicitly declared complete migration route. Missing, invalid,
+unknown and newer versions throw plain errors before any adapter preflight or
+apply. The envelope is closed: only version and authorities are allowed. After
+migration, current manifest keys and existing authority validators still apply.
+The return value remains the ordinary key-to-restored-instance map. Existing
+savegame.saved and savegame.restored events and payloads are unchanged; there
+is no new rejection event. Catch the thrown error for its reason.
+
+### Explicit maker seam (judgment calls available for overrule)
+
+Constructor options are version (default 1) and migrations (default []). Each
+step is exactly { from, to, migrate }; steps must be ordered, contiguous and
+adjacent (to = from + 1), ending at the configured version. A route may start
+later than 1: earlier versions then refuse. No routing, guessing, downgrading,
+branch merging, automatic stamping of old inputs or migration on save occurs.
+The coordinator stamps new saves with its configured version.
+
+Example using a maker's own small custom manifest (not framework game content):
+
+```js
+const savegame = new SaveGame({
+  events,
+  manifest: makerManifest, // current shape: counter authority expects { value }
+  version: 2,
+  migrations: [{
+    from: 1, to: 2,
+    migrate(authorities) {
+      // Maker-owned old field becomes the current field before validation.
+      return { counter: { value: authorities.counter.oldValue } };
+    }
+  }]
+});
+const restored = savegame.restore({
+  version: 1, authorities: { counter: { oldValue: 4 } }
+}, makerServices);
+// restored.counter is the current instance returned by makerManifest's adapter.
+```
+
+IMPORTANT JUDGMENT CALL: declarations and snapshots are plain data, but migrate
+is synchronous maker-authored JavaScript, not a serialized formula or a built-in
+migration language. Arbitrary schema evolution needs maker policy; this seam
+passes only detached authority data, never live systems or services. Each step
+must return a plain JSON authority record. In-place editing of that detached
+input is allowed if it is returned. Async/Promise, accessor, cyclic, lossy and
+non-data results fail loudly with the failing from/to step and an error cause.
+The original input is never rewritten; each intermediate result is detached
+before the next callback. Declaration arrays/records are copied at construction.
+Callbacks themselves are trusted maker code: external side effects cannot be
+sandboxed or rolled back, so they MUST NOT capture/mutate live authorities.
+
+These choices (two-field envelope, configurable maker version, adjacent ordered
+steps, synchronous code callbacks, throwing instead of new events) are explicit
+and available for owner overrule. There are NO framework-internal migrations,
+no compatibility shims for our unshipped past, no missing-version fallback and
+no silent or partial best-effort loading. Existing custom in-place adapter
+apply-failure limits still apply after all validation, as documented above.
+
+The unchanged Node 24 CI glob executes the added save-versioning proofs in
+tests/savegame.test.js and tests/behavior.test.js, including bad routes/results,
+input detachment, rejection before apply, all default authorities and real
+mid-transit/mid-behavior/cooldown continuation across movement/combat/UI/minds.
+The owner's local walk remains the true acceptance test.

@@ -137,12 +137,12 @@ test('combat intents: synchronous pool and combat listeners cannot reenter mutat
 test('combat intents: SaveGame mid-cooldown HP roundtrip rebases then permits attack at deadline', () => {
   const w = world(); w.near(); w.combat.attack('alice', intent(w)); w.advance(400);
   const savegame = saving(w), save = JSON.parse(JSON.stringify(savegame.save()));
-  assert.equal(save.combat.records[0].remaining, 600);
+  assert.equal(save.authorities.combat.records[0].remaining, 600);
   const clock = new ManualClock(90000), count = w.trace.length;
   const restored = savegame.restore(save, { movement: { clock }, combat: { clock } });
   assert.equal(w.trace.length, count); assert.notEqual(restored.pools, w.pools);
-  assert.deepEqual(restored.combat.snapshot(), save.combat);
-  assert.deepEqual(restored.movement.snapshot(), save.movement);
+  assert.deepEqual(restored.combat.snapshot(), save.authorities.combat);
+  assert.deepEqual(restored.movement.snapshot(), save.authorities.movement);
   assert.equal(restored.pools.read(w.ids[1], 'health').current, 6);
   assert.match(restored.combat.attack('alice', intent(w, 'two')).reason, /Cooldown/);
   clock.advance(599); assert.match(restored.combat.attack('alice', intent(w, 'two')).reason, /Cooldown/);
@@ -267,7 +267,7 @@ for (const Host of [LocalHost, ServerHost]) test('combat intents: ' + Host.name 
   assert.equal(trace.filter(e => e.topic === 'combat.defeated').length, 2);
   assert.equal(trace.filter(e => e.topic === 'pool.depleted').length, 2);
   assert.equal(trace.filter(e => e.topic === 'combat.damageDealt').length, 4);
-  assert.deepEqual(host.snapshot().combat, w.combat.snapshot());
+  assert.deepEqual(host.snapshot().authorities.combat, w.combat.snapshot());
 });
 test('combat intents: manifest opt-in leaves originals unchanged and refuses missing dependencies', () => {
   const w = world(), empty = { entries: [], saveOrder: [], restoreOrder: [] };

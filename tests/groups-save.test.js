@@ -109,7 +109,7 @@ function world(populate = true) {
   // Reputation is an independent character authority, not a derived story flag.
   registerFaction(registry, { key: 'guild', name: 'Guild' });
   const factions = new FactionSystem({ registry, events });
-  // An untimed grant never runs during restore; only this node's cooldown is saved.
+  // An untimed grant never runs during restore; only this node's cooldown is saved.authorities.
   registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
   const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
   // Orthogonal modifiers keep the established combat assertions unchanged.
@@ -191,7 +191,7 @@ test('groups whole eighteen-authority save restores two groups and all linked pe
   const r = b.coordinator.restore(JSON.parse(JSON.stringify(saved)), b.services);
   for (const { key } of DEFAULT_MANIFEST.entries) {
     assert.notEqual(r[key], b[key], key); assert.notEqual(r[key], a[key], key);
-    assert.deepEqual(r[key].snapshot(), saved[key], key);
+    assert.deepEqual(r[key].snapshot(), saved.authorities[key], key);
   }
   assert.deepEqual(seen, []);
   assert.deepEqual(r.groups.list(), ['trail', 'banner']);
@@ -220,8 +220,8 @@ test('groups and achievements interleave restore in order without replay or live
     services[key] = restored => {
       order.push(key);
       if (key === 'achievements') assert.equal(restored.groups, undefined);
-      if (key === 'groups') assert.deepEqual(restored.achievements.snapshot(), saved.achievements);
-      if (key === 'encounters') assert.deepEqual(restored.groups.snapshot(), saved.groups);
+      if (key === 'groups') assert.deepEqual(restored.achievements.snapshot(), saved.authorities.achievements);
+      if (key === 'encounters') assert.deepEqual(restored.groups.snapshot(), saved.authorities.groups);
       return typeof supplied === 'function' ? supplied(restored) : supplied;
     };
   }
@@ -232,7 +232,7 @@ test('groups and achievements interleave restore in order without replay or live
   assert.equal(r.groups.role('trail', 'hero'), null); assert.equal(r.groups.role('trail', 'friend'), 'healer');
   assert.deepEqual(r.achievements.list('hero'), ['survivor', 'secret-victory']);
   const before = b.coordinator.save(); const bad = structuredClone(saved);
-  bad.groups.groups[1].members.push({ character: 'hero', role: null });
+  bad.authorities.groups.groups[1].members.push({ character: 'hero', role: null });
   assert.throws(() => b.coordinator.restore(bad, b.services), /preflight failed at groups/);
   assert.deepEqual(b.coordinator.save(), before);
   assert.equal(r.groups.currentGroup('hero'), 'trail');

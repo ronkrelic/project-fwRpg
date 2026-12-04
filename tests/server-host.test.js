@@ -276,7 +276,7 @@ test('ServerHost: save round trip rebuilds fresh authorities with zero session q
   const save = f.w.host.snapshot();
   a.send('pending', 'xp', { amount: 5 }); await until(() => f.w.arrivals.length === 2);
   assert.deepEqual(f.w.host.snapshot(), save);
-  assert.deepEqual(Object.keys(save), ['entities', 'stats', 'leveling', 'minds']);
+  assert.deepEqual(Object.keys(save.authorities), ['entities', 'stats', 'leveling', 'minds']);
   assert.equal(DEFAULT_MANIFEST.entries.length, 25);
   const fresh = world(); fresh.host.stop();
   const host = ServerHost.restore(JSON.parse(JSON.stringify(save)), { savegame: fresh.savegame,
@@ -381,7 +381,7 @@ test('ServerHost: clean stop preserves accepted FIFO for explicit drain and a fi
   assert.equal(f.w.leveling.level, 1); assert.equal(f.w.host.tick(100), 1);
   assert.equal(f.w.leveling.level, 2); assert.equal(f.w.host.tick(0), 0);
   assert.equal(f.w.clock.now(), 100); assert.deepEqual(f.w.order, [1]);
-  assert.deepEqual(Object.keys(f.w.host.snapshot()), ['entities', 'stats', 'leveling', 'minds']);
+  assert.deepEqual(Object.keys(f.w.host.snapshot().authorities), ['entities', 'stats', 'leveling', 'minds']);
   assert.equal(a.applied.length, 0);
   assert.throws(() => f.w.host.submit({ operation: 'echo' }), /stopped/);
 });

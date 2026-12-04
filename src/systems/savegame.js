@@ -1,9 +1,10 @@
 /**
  * Whole-save composition belongs beside gameplay systems, not core storage: it
  * knows ordering but owns no character/world data. Storage remains game-owned.
- * Saves are exactly {key: snapshot}; a game may wrap that object with its own
- * metadata. Coordinator versioning is deferred until the rendering era. Existing
- * nested item/stat/equipment format fields pass through UNCHANGED, not migrated.
+ * Saves are exactly {version, authorities: {key: snapshot}}. Version 1 starts
+ * here: no unversioned or historical framework shapes are accepted. Makers may
+ * opt into their own future migrations; nested authority formats stay owned by
+ * their systems. The envelope keeps metadata out of the authority namespace.
  *
  * Save BETWEEN operations, with a stable injected clock. Tick abilities, then
  * pools before saving if regen is wanted. Ability snapshot itself ticks expiry;
@@ -291,15 +292,36 @@ function plain(value) {
  */
 export class SaveGame {
   #entries; #saveOrder; #restoreOrder; #events; #busy = false;
+  #version; #migrations;
   /**
    * Validate and copy authoring structures so later edits cannot corrupt an operation.
-   * @param {object} options {manifest:{entries,saveOrder,restoreOrder}, events}.
+   * @param {object} options {manifest:{entries,saveOrder,restoreOrder}, events,
+   * version=1, migrations=[]}. Version is a positive safe integer. Migrations
+   * are ordered adjacent {from,to,migrate(authorities)} steps ending at version.
+   * Callbacks are synchronous maker code, not saved data; return plain JSON
+   * authority records. No services are passed. Never mutate external live state.
    * Entries are {key,system} or {key,snapshot,restore,mode?,preflight?}. A system
    * instance may use its static constructor.restore, or an in-place restore with
    * validateSnapshot/preflight. Pair callbacks receive (snapshot, context).
    * @returns {SaveGame} New coordinator. @throws {Error} Bad keys/orders/adapters.
    */
-  constructor({ manifest, events }) {
+  constructor({ manifest, events, version = 1, migrations = [] }) {
+    if (!Number.isSafeInteger(version) || version < 1) throw new TypeError('Savegame version must be a positive safe integer');
+    if (!Array.isArray(migrations)) throw new TypeError('Savegame migrations must be an array');
+    this.#version = version; this.#migrations = new Map();
+    // Copy declarations, not callbacks: executable maker policy is explicitly opt-in.
+    let previous = null;
+    for (const step of migrations) {
+      plain(step);
+      if (Object.keys(step).length !== 3 || !['from', 'to', 'migrate'].every(k => Object.hasOwn(step, k))
+        || !Number.isSafeInteger(step.from) || step.from < 1
+        || step.to !== step.from + 1 || step.to > version
+        || typeof step.migrate !== 'function'
+        || (previous !== null && step.from !== previous)) throw new TypeError('Invalid ordered savegame migration step');
+      this.#migrations.set(step.from, { to: step.to, migrate: step.migrate });
+      previous = step.to;
+    }
+    if (previous !== null && previous !== version) throw new TypeError('Savegame migrations must end at configured version');
     if (typeof events?.publish !== 'function') throw new TypeError('Event bus required');
     if (!manifest || !Array.isArray(manifest.entries)) throw new TypeError('Manifest entries required');
     this.#events = events; this.#entries = new Map();
@@ -343,7 +365,7 @@ export class SaveGame {
   #idle() { if (this.#busy) throw new Error('Savegame operation already in progress'); }
   /**
    * Gather snapshots in authored order, returning nothing on any failure.
-   * @returns {object} Detached JSON-round-trip-identical save, with no extra fields.
+   * @returns {object} Detached JSON-round-trip-identical {version, authorities}.
    * @throws {Error} Snapshot/JSON failure; snapshot side effects are NOT undone.
    */
   save() {
@@ -351,14 +373,15 @@ export class SaveGame {
     try {
       const result = {};
       for (const key of this.#saveOrder) put(result, key, this.#entries.get(key).snapshot());
-      const detached = json(result);
+      const detached = json({ version: this.#version, authorities: result });
       this.#events.publish('savegame.saved', freezeData({ keys: [...this.#saveOrder] }));
       return detached;
     } finally { this.#busy = false; }
   }
   /**
    * Validate shape, stage constructors/validators, THEN apply in-place adapters.
-   * @param {object} save Exact manifest keys; unexpected keys ERROR, never ignored.
+   * @param {object} save Exact {version, authorities} envelope. Authority keys
+   * must match the current manifest AFTER migration; unknown keys ERROR.
    * @param {object} services Game-owned constructor dependencies (not serialized).
    * @returns {object} key -> restored instance. Built-ins are fresh; inPlace entries
    * return their original instance via their adapter. Swap only after return.
@@ -370,7 +393,29 @@ export class SaveGame {
     this.#idle(); this.#busy = true;
     try {
       plain(save);
-      const state = json(save);
+      const envelope = json(save);
+      if (!Object.hasOwn(envelope, 'version')) throw new Error('Savegame version missing');
+      const sourceVersion = envelope.version;
+      if (!Number.isSafeInteger(sourceVersion) || sourceVersion < 1) throw new TypeError('Savegame version must be a positive safe integer');
+      if (sourceVersion > this.#version) throw new Error('Savegame version ' + sourceVersion + ' is newer than supported ' + this.#version);
+      if (Object.keys(envelope).length !== 2 || !Object.hasOwn(envelope, 'authorities')) throw new Error('Savegame envelope requires only version and authorities');
+      plain(envelope.authorities);
+      // Prove the entire route BEFORE calling maker code or any authority adapter.
+      for (let v = sourceVersion; v < this.#version; v++) {
+        if (!this.#migrations.has(v)) throw new Error('Unknown savegame version ' + sourceVersion + ': no migration path to ' + this.#version);
+      }
+      let state = envelope.authorities;
+      for (let v = sourceVersion; v < this.#version; v++) {
+        const step = this.#migrations.get(v);
+        try {
+          // Detached input/output boundaries prevent accidental aliasing of saves.
+          // Promises, functions, accessors and non-JSON results fail before staging.
+          state = json(step.migrate(json(state)));
+          plain(state);
+        } catch (cause) {
+          throw new Error('Savegame migration ' + v + ' -> ' + step.to + ' failed: ' + (cause instanceof Error ? cause.message : 'invalid migration result'), { cause });
+        }
+      }
       for (const key of Object.keys(state)) if (!this.#entries.has(key)) throw new Error('Unexpected save key: ' + key);
       for (const key of this.#entries.keys()) if (!Object.hasOwn(state, key)) throw new Error('Missing save key: ' + key);
       const restored = {}; const applied = [];

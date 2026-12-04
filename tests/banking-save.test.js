@@ -105,7 +105,7 @@ function world(populate = true) {
   // Reputation is an independent character authority, not a derived story flag.
   registerFaction(registry, { key: 'guild', name: 'Guild' });
   const factions = new FactionSystem({ registry, events });
-  // An untimed grant never runs during restore; only this node's cooldown is saved.
+  // An untimed grant never runs during restore; only this node's cooldown is saved.authorities.
   registerNode(registry, { key: 'spring', name: 'Spring', yields: [{ item: 'potion', quantity: 1 }], cooldownMs: 50 });
   const gathering = new GatheringSystem({ registry, items, events, clock, stats, leveling, talents });
   // Orthogonal modifiers keep the established combat assertions unchanged.
@@ -205,10 +205,10 @@ test('banking guild and private vault persist independently beside the player an
   const coordinator = new SaveGame({ events: w.events, manifest });
   const before = { items: w.items.snapshot(), privateVault: privateVault.snapshot(), guildVault: guildVault.snapshot() };
   const saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.equal(Object.keys(saved).length, 28); // Twenty-five defaults + enemy + two independent vaults.
-  for (const key of Object.keys(before)) assert.deepEqual(saved[key], before[key]);
-  assert.equal(saved.guildVault.instances[0].serial, communal.serial);
-  assert.equal(saved.guildVault.instances[0].foreign, true);
+  assert.equal(Object.keys(saved.authorities).length, 28); // Twenty-five defaults + enemy + two independent vaults.
+  for (const key of Object.keys(before)) assert.deepEqual(saved.authorities[key], before[key]);
+  assert.equal(saved.authorities.guildVault.instances[0].serial, communal.serial);
+  assert.equal(saved.authorities.guildVault.instances[0].foreign, true);
   const r = coordinator.restore(saved, { ...w.services, privateVault: { registry: w.registry }, guildVault: { registry: w.registry } });
   for (const key of Object.keys(before)) assert.deepEqual(r[key].snapshot(), before[key]);
   assert.notEqual(r.items, w.items); assert.notEqual(r.privateVault, privateVault); assert.notEqual(r.guildVault, guildVault);

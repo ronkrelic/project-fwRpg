@@ -305,8 +305,8 @@ test('mail: custom mailbox adapter persists independently after the default mani
   assert.equal(DEFAULT_MANIFEST.entries.some(entry => /mail/i.test(entry.key)), false);
   const coordinator = new SaveGame({ manifest, events: w.events });
   const saved = JSON.parse(JSON.stringify(coordinator.save()));
-  assert.equal(saved.mailbox.instances[0].foreign, true);
-  assert.equal(saved.mailbox.instances[0].serial, sent.serial);
+  assert.equal(saved.authorities.mailbox.instances[0].foreign, true);
+  assert.equal(saved.authorities.mailbox.instances[0].serial, sent.serial);
   const restored = coordinator.restore(saved, w.services);
   assert.notEqual(restored.mailbox, mailbox); assert.notEqual(restored.items, w.items);
   assert.deepEqual(restored.mailbox.snapshot(), mailbox.snapshot());
