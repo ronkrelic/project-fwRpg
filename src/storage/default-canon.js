@@ -16,7 +16,7 @@ async function source(name) {
       const { readFile } = await import('node:fs/promises');
       return { name, sql: await readFile(url, 'utf8') };
     }
-    const response = await fetch(url);
+    const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     return { name, sql: await response.text() };
   } catch (cause) { throw new Error('Cannot read canon SQL ' + name + ': ' + cause.message, { cause }); }
