@@ -6,3 +6,6 @@ CREATE TABLE canon_definition (
   data TEXT NOT NULL CHECK(json_valid(data) AND json_type(data) = 'object'),
   PRIMARY KEY (kind, id)
 ) WITHOUT ROWID;
+
+-- Shared public character-slot policy. Solo reads this pulled value; no account is implied.
+INSERT INTO canon_definition VALUES ('character-slots', 'default', '{"default":3}');

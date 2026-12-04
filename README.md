@@ -1712,3 +1712,56 @@ explains that no characters are saved and nothing on this screen is persisted.
 There is no name entry, character list, account, persistence or new system. Solo
 has no account behavior or account character limit implied by these doors.
 The menu shape, icons, styling, keyboard behavior and all other laws stay intact.
+
+
+## First Light — solo characters live in this browser
+
+Create Character now opens a native name form. Accepted names birth a fresh
+traveler and reset the demo clock, then remain available to Select Character.
+Names follow the existing server spelling rule: 2–32 ASCII letters, with internal
+spaces, apostrophes or hyphens; ends are trimmed, repeated spaces normalized,
+digits rejected, and this browser's names are unique without regard to case.
+Solo has no account. The form and saved list say so in browser-local terms.
+
+### Canon owns the slot policy
+
+The only public canon addition is a canon_definition row in schema.sql:
+kind character-slots, id default, JSON {"default":3}. The existing schema-first
+production loader fetches that SQL on every page load, without embedding the
+value in client JavaScript. Solo reads and validates that row on creation; there
+is no JavaScript fallback. Future canon changes require the docs/runtime/canon
+serving mirror in the same commit; existing exact-byte/inventory tests enforce
+that rule. A lower cap retains existing names and blocks additional creation.
+The rule is available through the shared canon face to every mode, but the
+existing server's hardcoded three-per-account enforcement is deliberately
+untouched in this build. A future server migration is needed before an admin
+canon edit changes that server enforcement too. Private server data never
+crosses to this client.
+
+### A portable record, not a gameplay save
+
+The namespaced Storage key is the-rpg-foundation:solo-characters:v1. Its plain
+JSON value has the shape {"version":1,"characters":[{"id":"opaque-uuid",
+"name":"Aster","createdAt":"2026-12-04T02:00:00.000Z"}]}. No account ID, password,
+canon copy, entity ledger, equipment or gameplay progress is stored. Makers can
+export or synchronize this plain data later without treating a DOM node as state.
+The small characters.js module takes a getItem/setItem storage interface and
+injected time/ID functions for headless proofs. The thin character-ui.js layer
+uses native labels, text inputs, buttons and an explicit remove confirmation.
+Corrupt/unavailable/quota-failed storage fails honestly without overwriting it.
+Browser clearing, private-mode policies or another person editing local data
+can remove/change these records; this is not an authenticated account store.
+
+Select Character lists names and created timestamps. Selecting one names the
+fresh local birth; it does not restore a previous world or progress. Framework
+EntityRegistry records intentionally stay skeletal {identity,kind}. The selected
+record is detached, frozen world.character birth context, not a new entity
+field, invented race/class package, or competing population authority. The real
+EventBus/LocalHost spawn event still causes the renderer's traveler to appear.
+The initial anonymous demonstration still runs without selecting a record.
+
+Removal names the character and asks for confirmation before deleting only that
+browser record. Cancel leaves it intact. There is no cross-device save, account,
+server sync, file export, playable campaign or saved gameplay progress yet.
+Audio remains gesture-gated, assets and SQL stay same-origin, and the renderer
+fence, byte-pinned mirrors and append-only documentation laws remain in force.

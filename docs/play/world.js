@@ -1,12 +1,15 @@
 /** First Light's teaching composition. Authorities are the actual byte-pinned framework. */
+import { characterRecord } from './characters.js';
 import { EventBus } from '../runtime/src/core/events.js';
 import { ManualClock } from '../runtime/src/core/clock.js';
 import { EntityRegistry } from '../runtime/src/systems/entities.js';
 import { SaveGame } from '../runtime/src/systems/savegame.js';
 import { LocalHost } from '../runtime/src/hosts/local-host.js';
 
-/** Fresh authorities, exactly the example's one-operation wish/apply policy. No saved browser state. */
-export function createWorld() {
+/** Fresh authorities, exactly the example's one-operation wish/apply policy. Gameplay state is fresh; the optional name is plain-data birth context. */
+export function createWorld(character = null) {
+  // EntityRegistry stays skeletal. A detached selected record names this birth only.
+  const birthCharacter = character === null ? null : characterRecord(character);
   const events = new EventBus();
   const clock = new ManualClock(0);
   const entities = new EntityRegistry({ events });
@@ -18,7 +21,7 @@ export function createWorld() {
     validateWish: wish => wish.operation === 'spawn' && wish.kind === 'traveler',
     applyWish: wish => { entities.spawn(wish.kind); }
   });
-  return Object.freeze({ events, clock, entities, savegame, host });
+  return Object.freeze({ events, clock, entities, savegame, host, character: birthCharacter });
 }
 
 /** A view-only path, not an invented position authority or saved simulation. */

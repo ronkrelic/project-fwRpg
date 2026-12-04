@@ -20,7 +20,8 @@ test('First Light: every page load pulls live public SQL through the unchanged p
   assert.deepEqual((await readdir(new URL('docs/runtime/', root))).sort(), ['canon','src','vendor']);
   for (const name of await readdir(new URL('docs/play/', root))) {
     const text = await read('docs/play/' + name);
-    assert.doesNotMatch(text, /serviceWorker|caches\.open|localStorage|sessionStorage|indexedDB|INSERT INTO|CREATE TABLE|server\/data/);
+    const scanned = name === 'app.js' ? text.replace('globalThis.localStorage.getItem(key)', '').replace('globalThis.localStorage.setItem(key, value)', '') : text;
+    assert.doesNotMatch(scanned, /serviceWorker|caches\.open|localStorage|sessionStorage|indexedDB|INSERT INTO|CREATE TABLE|server\/data/);
   }
 });
 

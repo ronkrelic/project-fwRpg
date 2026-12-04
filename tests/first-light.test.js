@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createWorld, travelerPose } from '../docs/play/world.js';
 import { pages } from '../docs/play/menu.js';
 import { createAudio } from '../docs/play/audio.js';
+import { CHARACTER_COPY } from '../docs/play/character-ui.js';
 const root = new URL('../', import.meta.url);
 const read = p => readFile(new URL(p, root), 'utf8');
 async function walk(path) {
@@ -24,7 +25,7 @@ test('First Light: Pages mirrors pin every source byte and exact inventory', asy
   }
 });
 test('First Light: start files exist and local import map resolves real vendored files', async () => {
-  assert.deepEqual(await walk('docs/play'), ['app.js','audio.js','index.html','menu.js','scene.js','style.css','world.js'].map(p=>'docs/play/'+p).sort());
+  assert.deepEqual(await walk('docs/play'), ['app.js','audio.js','character-ui.js','characters.js','index.html','menu.js','scene.js','style.css','world.js'].map(p=>'docs/play/'+p).sort());
   const html = await read('docs/play/index.html');
   const map = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
   assert.deepEqual(map, { imports: { three: '../vendor/three/build/three.module.js' } });
@@ -34,12 +35,15 @@ test('First Light: start files exist and local import map resolves real vendored
   assert.match(html, /<p class="tagline">We wake worlds\.<\/p>/);
   assert.match(html, /<h1 aria-label="THE RPG FOUNDATION">/);
 });
-test('First Light: client references no external assets, services, dependencies or persistence', async () => {
+test('First Light: client references no external assets, services, dependencies or unauthorized storage', async () => {
   for (const path of await walk('docs/play')) {
     const text = await read(path);
     assert.doesNotMatch(text, /https?:|wss?:|(?:src|href)=["']\/\//i, path);
     assert.doesNotMatch(text, /@import|url\(\s*["']?(?:https?:|\/\/)/i, path);
-    assert.doesNotMatch(text, /localStorage|sessionStorage|indexedDB|new WebSocket|fetch\s*\(/, path);
+    const permitted = ['globalThis.localStorage.getItem(key)', 'globalThis.localStorage.setItem(key, value)'];
+    let scanned = text;
+    if (path === 'docs/play/app.js') for (const access of permitted) { assert.equal(text.split(access).length - 1, 1); scanned = scanned.replace(access, 'browserCharacterStorage'); }
+    assert.doesNotMatch(scanned, /localStorage|sessionStorage|indexedDB|new WebSocket|fetch\s*\(/, path);
     for (const match of text.matchAll(/(?:from\s*|import\s*\(\s*)['"]([^'"]+)['"]/g)) {
       if (match[1] === 'three') continue;
       assert.ok(match[1].startsWith('.'), path + ': local import ' + match[1]);
@@ -81,9 +85,10 @@ test('First Light: menu tree exposes honest solo, multiplayer, settings and brow
   assert.deepEqual(pages.multiplayer.actions.map(a=>a[1]), ['Co-op','Online','Back']);
   assert.match(pages.coop.copy, /no connection/); assert.match(pages.online.copy, /does not connect/);
   assert.deepEqual(pages.solo.actions, [['new-game','Create Character'],['continue','Select Character'],['main','Back']]);
-  assert.equal(pages.continue.title, 'No characters saved yet');
-  assert.equal(pages.continue.copy, 'There are no saved characters to select. Nothing on this screen is persisted. Create Character can restart only the small world behind the glass.');
-  assert.match(pages.continue.copy, /Nothing.*persisted/); assert.match(pages.exit.copy, /Close it/);
+  assert.equal(pages.continue.title, 'Select a traveler');
+  assert.equal(pages.continue.copy, CHARACTER_COPY.select);
+  assert.equal(pages.create.copy, CHARACTER_COPY.create);
+  assert.match(pages.continue.copy, /browser only.*no gameplay or progress is saved/); assert.match(pages.exit.copy, /Close it/);
   assert.equal(pages.exit.link[0], '../');
   for (const model of Object.values(pages)) for (const [action] of model.actions) assert.ok(pages[action] || ['new-game','audio','motion'].includes(action), action);
 });

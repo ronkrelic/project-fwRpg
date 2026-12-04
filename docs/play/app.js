@@ -3,7 +3,8 @@
  * Edit index.html's SVG symbols and style.css to reskin the native menu panels.
  * This module translates input into the existing honest doors. Presentation must
  * never invent an entity: world.js owns authority and scene.js observes its events.
- * Audio is synthesized only after a gesture; nothing is persisted by this example.
+ * Audio is synthesized only after a gesture. Only character-name records persist;
+ * the injected character store owns validation, never this DOM coordinator.
  */
 import { pages } from './menu.js';
 import { createAudio } from './audio.js';
@@ -12,7 +13,7 @@ const choices = document.querySelector('#choices'), status = document.querySelec
 const evidence = document.querySelector('#evidence');
 const audio = createAudio();
 let page = 'main', reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let world, view, createWorld, frameDelta, previous, lastEvidence = -1, frame, disposed = false;
+let characterUI, characters, world, view, createWorld, frameDelta, previous, lastEvidence = -1, frame, disposed = false;
 // Symbol IDs are local fragments: the artwork makes no asset requests.
 const panelIcons = { solo: 'traveler', multiplayer: 'companions', settings: 'gear', exit: 'door', 'new-game': 'quill', continue: 'key', coop: 'companions', online: 'horizon', audio: 'sound', motion: 'leaf' };
 /** Dress a native control without replacing its semantics or accessible label. */
@@ -40,6 +41,7 @@ function menu(key, focus = true) {
   }
   if (model.link) { const link = document.createElement('a'); link.href = model.link[0]; decoratePanel(link, 'door', model.link[1]); choices.append(link); }
   if (focus) title.focus();
+  characterUI?.render(key);
 }
 /** A gesture requests sound; unsupported or suspended audio is reported honestly. */
 async function sound() {
@@ -47,11 +49,13 @@ async function sound() {
   document.querySelector('#sound-status').textContent = !audio.enabled ? 'Sound off' : running ? 'Soft synthesized sound on' : 'Sound silent · interact to enable (if supported)';
 }
 /** Restart the real local authority; this is not a saved or playable campaign. */
-function restart() {
-  world = createWorld(); view.bind(world);
+function restart(character = null) {
+  world = createWorld(character); view.bind(world);
   world.host.submit({ operation: 'spawn', kind: 'traveler' });
   world.host.tick(0);
-  status.textContent = 'A real traveler has arrived · local world running · nothing saved';
+  status.textContent = world.character
+    ? world.character.name + ' has arrived · fresh demo world · character saved in this browser only · no gameplay progress saved'
+    : 'A real traveler has arrived · demo world running · no gameplay progress saved';
   status.dataset.state = 'running';
   previous = undefined; lastEvidence = -1;
   menu('solo', false);
@@ -59,7 +63,7 @@ function restart() {
 choices.addEventListener('click', async event => {
   const action = event.target.closest('button')?.dataset.action;
   if (!action) return;
-  if (action === 'new-game') { if (world) { restart(); status.textContent = 'A fresh world · one real traveler · no gameplay or save created'; } return; }
+  if (action === 'new-game') { if (world) menu('create'); return; }
   if (action === 'audio') { await audio.toggle(); menu(page, false); choices.querySelector('[data-action=audio]').focus(); await sound(); return; }
   if (action === 'motion') { reduced = !reduced; syncMotion(); menu(page, false); choices.querySelector('[data-action=motion]').focus(); return; }
   if (pages[action]) menu(action);
@@ -71,10 +75,17 @@ menu('main', false);
 /** Load the unchanged world and renderer, then adapt frame time to whole host ticks. */
 async function boot() {
   try {
-    const [model, graphics] = await Promise.all([import('./world.js'), import('./scene.js')]);
+    const [model, graphics, records, forms, publicCanon] = await Promise.all([import('./world.js'), import('./scene.js'), import('./characters.js'), import('./character-ui.js'), import('../runtime/src/storage/default-canon.js')]);
     if (disposed) return;
     createWorld = model.createWorld; frameDelta = model.frameDelta;
     view = graphics.createScene(document.querySelector('canvas'), () => reduced);
+    // Delay browser storage access until an operation; denial must not break scenery.
+    characters = records.createCharacters({ canon: publicCanon.canon, storage: {
+      getItem: key => globalThis.localStorage.getItem(key),
+      setItem: (key, value) => globalThis.localStorage.setItem(key, value)
+    } });
+    characterUI = forms.createCharacterUI({ store: characters, choices, copy, title, decoratePanel,
+      ready: () => Boolean(world), onBirth: record => { restart(record); menu('solo'); } });
     restart(); menu('main', false);
     function animate(now) {
       if (disposed) return;

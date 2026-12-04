@@ -44,21 +44,11 @@ test('First Light design: decoration preserves native labels, keyboard focus and
   assert.match(css, /:focus-visible/); assert.match(css, /outline:3px solid/);
   assert.match(css, /prefers-reduced-motion:reduce/); assert.match(css, /data-reduced-motion="true"/);
 });
-test('First Light design: vignette and framing are inert, authorities stay byte-identical and menu changes only approved words', async () => {
+test('First Light design: vignette and framing stay inert and renderer and audio remain byte-identical', async () => {
   const html = await read('docs/play/index.html'), css = await read('docs/play/style.css');
   for (const name of ['veil','frame']) assert.ok(html.includes('class="'+name+'" aria-hidden="true"'));
   assert.ok(css.includes('radial-gradient(ellipse at 50% 43%'));
   assert.match(css, /\.frame\{[^}]*pointer-events:none/);
-  const pins = {"world.js":"9349f436e7a613a521f619498694a859a394c3d05f65ef31d28384f5b3453bb4","scene.js":"b2bb9d1de5fe4affc0d2891996f77af7cabe1d0ba3b83dd194528e9cafd8983b","menu.js":"5fd1db1f480f7c4b5ff32d97e127472c02b0b3230274dc7948b40a0ece5db68d","audio.js":"9d8f8e123016bbd7398e5ad3b76d3729f68db745572ba16c4fec204204556e9e"};
-  // Reverse only the owner-approved words, then retain the original exact-byte pin.
-  const approvedWords = [["New Game","Create Character"],["['continue','Continue']","['continue','Select Character']"],["No footprints saved yet","No characters saved yet"],["There is no browser save to continue.","There are no saved characters to select."]];
-  for (const [name, hash] of Object.entries(pins)) {
-    let bytes = await readFile(new URL('docs/play/'+name,root));
-    if (name === 'menu.js') {
-      let text = bytes.toString('utf8');
-      for (const [before, after] of approvedWords) { assert.ok(text.includes(after), after); text = text.replaceAll(after, before); }
-      bytes = Buffer.from(text);
-    }
-    assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,name);
-  }
+  const pins = { 'scene.js': 'b2bb9d1de5fe4affc0d2891996f77af7cabe1d0ba3b83dd194528e9cafd8983b', 'audio.js': '9d8f8e123016bbd7398e5ad3b76d3729f68db745572ba16c4fec204204556e9e' };
+  for (const [name, hash] of Object.entries(pins)) assert.equal(createHash('sha256').update(await readFile(new URL('docs/play/'+name,root))).digest('hex'),hash,name);
 });

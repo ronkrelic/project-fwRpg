@@ -20,3 +20,6 @@ aside{max-width:540px;margin:10px auto 0;font:11px/1.6 sans-serif;color:var(--mu
 
 /* Credit and sound status remain separate readable lines at every width. */
 footer span{display:block}
+
+/** Character forms use the same native panels; names remain text, never artwork. */
+.character-area{display:grid;gap:12px;text-align:left}.character-area form,.character-row,.character-confirm{display:grid;gap:10px}.character-area label{font-size:15px;color:var(--light)}.character-area input{width:100%;min-height:48px;padding:10px;border:2px solid var(--gold);border-radius:3px;background:#0c111b;color:var(--light);font:18px Georgia,serif}.character-area input:focus-visible{outline:3px solid #ffe1a3;outline-offset:3px}.character-area input[aria-invalid="true"]{border-color:#e8a18a}.character-feedback{color:#f3bc9f;font:13px/1.6 sans-serif;margin:0}.character-hint,.character-empty,.character-row time,.character-confirm p{font:11px/1.6 sans-serif;color:var(--muted);margin:0}.character-feedback:empty{display:none}.character-row{padding:12px 0;border-bottom:1px solid #b4945e66}.character-row time{overflow-wrap:anywhere}.character-area button{width:100%}
