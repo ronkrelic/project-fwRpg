@@ -41,6 +41,8 @@ function menu(key, focus = true) {
   }
   if (model.link) { const link = document.createElement('a'); link.href = model.link[0]; decoratePanel(link, 'door', model.link[1]); choices.append(link); }
   if (focus) title.focus();
+  // The stepped creator supplies its own Back at every step.
+  if (key === 'create' && characterUI) choices.replaceChildren();
   characterUI?.render(key);
 }
 /** A gesture requests sound; unsupported or suspended audio is reported honestly. */
@@ -92,7 +94,9 @@ async function boot() {
       if (disposed) return;
       if (!document.hidden) {
         world.host.tick(frameDelta(now, previous));
-        previous = now; view.render();
+        previous = now;
+        // Keep authority ticking, but do not repaint the hidden landscape behind the isolated stage.
+        if (page !== 'create') view.render();
         const second = Math.floor(world.clock.now() / 1000);
         if (second !== lastEvidence) {
           lastEvidence = second;
