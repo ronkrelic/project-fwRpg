@@ -86,7 +86,7 @@ test('wiring writer: paths symlinks and mismatched mirrors are refused before an
 test('wiring guard: all canon paths are 404 outside dev and loopback peers fail closed',async t=>{
  for(const ip of [undefined,'','192.168.1.1','::ffff:10.0.0.1'])assert.equal(workshopPeer(ip),false);
  for(const ip of ['127.0.0.1','::1','::ffff:127.0.0.1'])assert.equal(workshopPeer(ip),true);
- const f=await fixture(t,false);for(const path of ['/admin/canon','/admin/canon/draft','/admin/canon/approve'])for(const method of ['GET','POST'])assert.equal((await f.request(path,method,{drafts:[]})).status,404);
+ const f=await fixture(t,false);for(const path of ['/admin/canon','/admin/canon/draft','/admin/canon/approve'])for(const method of ['GET','POST'])assert.equal((await f.request(path,method,method==='POST'?{drafts:[]}:undefined)).status,404);
 });
 test('wiring HTTP: admin session required and validated approval writes only the temp tree',async t=>{
  const base=tree(t),f=await fixture(t,true,base),data=await draft(base),before=readFileSync(new URL('canon/schema.sql',base));
@@ -94,7 +94,17 @@ test('wiring HTTP: admin session required and validated approval writes only the
  const login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;
  assert.equal((await f.request('/admin/canon/draft','POST',data,token)).data.valid,true);assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
  const no=await f.request('/admin/canon/approve','POST',await draft(base,'creator-hair',v=>v.shape='not-a-recipe'),token);assert.equal(no.status,400);assert.match(no.data.error,/appearance/);
+ await f.request('/register','POST',{username:'wiring-player',password:'long-test-password'});const player=await f.request('/login','POST',{username:'wiring-player',password:'long-test-password'});
+ assert.equal((await f.request('/admin/canon/approve','POST',data,player.data.token)).status,403);
+ assert.equal((await f.request('/admin/canon/approve','POST',data,token,'https://untrusted.invalid')).status,403);
  const yes=await f.request('/admin/canon/approve','POST',data,token);assert.equal(yes.status,200);assert.deepEqual(yes.data.files,['canon/schema.sql','docs/runtime/canon/schema.sql']);
  assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
  await f.request('/admin/logout','POST',undefined,token);assert.equal((await f.request('/admin/canon/approve','POST',data,token)).status,401);
+});
+
+test('wiring SQL: apostrophes stay JSON data and concurrent stale approvals never overwrite',async t=>{
+ const base=tree(t),value=await draft(base,'birth-stat',v=>v.label="Maker's literal label; -- not SQL");
+ const results=await Promise.allSettled([approveDraft(value,base),approveDraft(value,base)]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.match(results.find(r=>r.status==='rejected').reason.message,/Canon changed/);
+ const row=(await workshopSnapshot(base)).rows.find(r=>r.kind===value.drafts[0].kind&&r.id===value.drafts[0].id);assert.equal(row.data.label,value.drafts[0].proposed.label);
+ assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
 });
