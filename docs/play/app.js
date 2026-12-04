@@ -5,7 +5,7 @@ const choices = document.querySelector('#choices'), status = document.querySelec
 const evidence = document.querySelector('#evidence');
 const audio = createAudio();
 let page = 'main', reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let world, view, createWorld, previous, lastEvidence = -1, frame, disposed = false;
+let world, view, createWorld, frameDelta, previous, lastEvidence = -1, frame, disposed = false;
 function menu(key, focus = true) {
   page = key; const model = pages[key];
   title.textContent = model.title; copy.textContent = model.copy; choices.replaceChildren();
@@ -48,13 +48,13 @@ async function boot() {
   try {
     const [model, graphics] = await Promise.all([import('./world.js'), import('./scene.js')]);
     if (disposed) return;
-    createWorld = model.createWorld;
+    createWorld = model.createWorld; frameDelta = model.frameDelta;
     view = graphics.createScene(document.querySelector('canvas'), () => reduced);
     restart(); menu('main', false);
     function animate(now) {
       if (disposed) return;
       if (!document.hidden) {
-        world.host.tick(previous === undefined ? 0 : Math.min(100, Math.max(0, now - previous)));
+        world.host.tick(frameDelta(now, previous));
         previous = now; view.render();
         const second = Math.floor(world.clock.now() / 1000);
         if (second !== lastEvidence) {
