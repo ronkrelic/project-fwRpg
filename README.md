@@ -1955,3 +1955,8 @@ Canon and its serving mirror change in the same commit and remain byte-pinned.
 Public SQL is still fetched each load, never embedded in creator code or held by
 a service worker. Private server data never crosses to the client. Audio remains
 silent until a gesture. Renderer imports remain fenced to docs/play only.
+
+Creator execution note: the self-removing assembly ran the complete framework
+and server suites before committing the creator. The ordinary main-branch suite
+and Pages deployment also gate the published revision. No established workflow
+was changed; the temporary assembly scaffold is removed.
