@@ -1701,3 +1701,14 @@ the client. Offline play uses whatever canon that load pulled; the next online
 load takes the fresh truth. No service worker or long-term canon cache is added.
 The renderer fence remains sanctioned only within docs/play/. No gameplay,
 browser persistence or multiplayer has been added by this reskin.
+
+
+## First Light — Solo door names (December 3, 2026)
+
+The owner’s rename ruling changes New Game to Create Character and Continue to
+Select Character. These are names only: Create Character still births one fresh
+traveler and resets the local world clock, with no save created. Select Character
+explains that no characters are saved and nothing on this screen is persisted.
+There is no name entry, character list, account, persistence or new system. Solo
+has no account behavior or account character limit implied by these doors.
+The menu shape, icons, styling, keyboard behavior and all other laws stay intact.

@@ -77,9 +77,12 @@ test('First Light: wish policy refuses other births and fresh worlds have no inh
 });
 test('First Light: menu tree exposes honest solo, multiplayer, settings and browser exit doors', () => {
   assert.deepEqual(pages.main.actions.map(a=>a[1]), ['Solo','Multiplayer','Settings','Exit']);
-  assert.deepEqual(pages.solo.actions.map(a=>a[1]), ['New Game','Continue','Back']);
+  assert.deepEqual(pages.solo.actions.map(a=>a[1]), ['Create Character','Select Character','Back']);
   assert.deepEqual(pages.multiplayer.actions.map(a=>a[1]), ['Co-op','Online','Back']);
   assert.match(pages.coop.copy, /no connection/); assert.match(pages.online.copy, /does not connect/);
+  assert.deepEqual(pages.solo.actions, [['new-game','Create Character'],['continue','Select Character'],['main','Back']]);
+  assert.equal(pages.continue.title, 'No characters saved yet');
+  assert.equal(pages.continue.copy, 'There are no saved characters to select. Nothing on this screen is persisted. Create Character can restart only the small world behind the glass.');
   assert.match(pages.continue.copy, /Nothing.*persisted/); assert.match(pages.exit.copy, /Close it/);
   assert.equal(pages.exit.link[0], '../');
   for (const model of Object.values(pages)) for (const [action] of model.actions) assert.ok(pages[action] || ['new-game','audio','motion'].includes(action), action);
