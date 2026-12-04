@@ -11,6 +11,8 @@ import { createAudio } from './audio.js';
 const title = document.querySelector('#menu-title'), copy = document.querySelector('#menu-copy');
 const choices = document.querySelector('#choices'), status = document.querySelector('#world-status');
 const evidence = document.querySelector('#evidence');
+// Temporary owner ruling: flip this one switch to restore gesture-gated ambience.
+const AMBIENT_PAD_ENABLED = false;
 const audio = createAudio();
 let page = 'main', reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let characterUI, characters, world, view, createWorld, frameDelta, previous, lastEvidence = -1, frame, disposed = false;
@@ -37,6 +39,7 @@ function menu(key, focus = true) {
     decoratePanel(button, label === 'Back' ? 'back' : panelIcons[action] || 'back', button.textContent);
     if (action === 'audio' || action === 'motion') button.setAttribute('aria-pressed', String(action === 'audio' ? audio.enabled : reduced));
     if (action === 'new-game') button.disabled = !world;
+    if (action === 'audio' && !AMBIENT_PAD_ENABLED) { button.disabled = true; decoratePanel(button, 'sound', 'Audio: off for now (unavailable)'); button.setAttribute('aria-pressed','false'); }
     choices.append(button);
   }
   if (model.link) { const link = document.createElement('a'); link.href = model.link[0]; decoratePanel(link, 'door', model.link[1]); choices.append(link); }
@@ -47,6 +50,7 @@ function menu(key, focus = true) {
 }
 /** A gesture requests sound; unsupported or suspended audio is reported honestly. */
 async function sound() {
+  if (!AMBIENT_PAD_ENABLED) { document.querySelector('#sound-status').textContent = 'Background sound is off for now.'; return; }
   const running = await audio.interact();
   document.querySelector('#sound-status').textContent = !audio.enabled ? 'Sound off' : running ? 'Soft synthesized sound on' : 'Sound silent · interact to enable (if supported)';
 }
@@ -66,7 +70,7 @@ choices.addEventListener('click', async event => {
   const action = event.target.closest('button')?.dataset.action;
   if (!action) return;
   if (action === 'new-game') { if (world) menu('create'); return; }
-  if (action === 'audio') { await audio.toggle(); menu(page, false); choices.querySelector('[data-action=audio]').focus(); await sound(); return; }
+  if (action === 'audio') { if (!AMBIENT_PAD_ENABLED) return; await audio.toggle(); menu(page, false); choices.querySelector('[data-action=audio]').focus(); await sound(); return; }
   if (action === 'motion') { reduced = !reduced; syncMotion(); menu(page, false); choices.querySelector('[data-action=motion]').focus(); return; }
   if (pages[action]) menu(action);
 });

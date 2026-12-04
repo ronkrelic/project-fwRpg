@@ -6,7 +6,7 @@
  * @module play/characters
  */
 import { birthOptions, birthComposition, birthStats } from './birth.js';
-import { appearanceRecord, appearanceOptions, offeredAppearance, randomizeLook } from './appearance.js';
+import { historicalAppearance, appearanceOptions, offeredAppearance, randomizeLook } from './appearance.js';
 import { composeFigure } from './figure.js';
 export const CHARACTER_KEY = 'the-rpg-foundation:solo-characters:v1';
 /** Read the authored policy with no JavaScript fallback or second default. */
@@ -43,7 +43,7 @@ export function characterRecord(value) {
     }
     Object.assign(record, { race: value.race, class: value.class, birthStats: Object.freeze({ ...value.birthStats }) });
   }
-  if (hasAppearance) record.appearance = appearanceRecord(value.appearance);
+  if (hasAppearance) record.appearance = historicalAppearance(value.appearance);
   return Object.freeze(record);
 }
 /**
@@ -59,23 +59,24 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
     if (raw === null) return [];
     try {
       const data = JSON.parse(raw);
-      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || ![1, 2, 3].includes(data.version) || !Array.isArray(data.characters)) throw new Error();
+      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || ![1, 2, 3, 4].includes(data.version) || !Array.isArray(data.characters)) throw new Error();
       const records = data.characters.map(characterRecord);
       if (data.version === 1 && records.some(record => 'birthStats' in record)) throw new Error();
       if (data.version < 3 && records.some(record => 'appearance' in record)) throw new Error();
       if (new Set(records.map(r => r.id)).size !== records.length || new Set(records.map(r => r.name.toLowerCase())).size !== records.length) throw new Error();
+      if (data.version < 4 && records.some(record => record.appearance && 'skin' in record.appearance.colors)) throw new Error();
       return records;
     } catch { throw new Error('Browser character data is invalid. Nothing was overwritten.'); }
   }
   function write(characters) {
-    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 3, characters })); }
+    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 4, characters })); }
     catch { throw new Error('Browser character storage could not be written. No character was changed.'); }
   }
   return Object.freeze({
     limit: () => characterCap(canon), list,
     options: () => birthOptions(canon),
     birth: (race, job) => birthComposition(canon, race, job),
-    looks: () => appearanceOptions(canon),
+    looks: race => appearanceOptions(canon,race),
     figure: draft => composeFigure(draft, canon),
     randomize: (draft, random) => randomizeLook(draft, canon, random),
     create(value, race, job, appearance) {
@@ -84,7 +85,7 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
       const cap = characterCap(canon);
       if (records.length >= cap) throw new Error('This browser has reached its canon limit of ' + cap + ' characters. Remove a character before creating another.');
       const stats = birthStats(canon, race, job);
-      const look = offeredAppearance(canon, appearance ?? appearanceOptions(canon).initial);
+      const look = offeredAppearance(canon, appearance ?? appearanceOptions(canon,race).initial,race);
       const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats, appearance: look });
       if (records.some(r => r.id === record.id)) throw new Error('Character identity collision. Nothing was changed.');
       write([...records, record]); return record;

@@ -54,7 +54,7 @@ test('Character birth: version one names remain selectable without invented race
   const s=store(storage);assert.deepEqual(s.select('old'),legacy);assert.equal(storage.getItem(CHARACTER_KEY),before);
   assert.deepEqual(createWorld(s.select('old')).character,legacy);
   const fresh=s.create('Aster','human','mage');const data=JSON.parse(storage.getItem(CHARACTER_KEY));
-  assert.equal(data.version,3);assert.deepEqual(data.characters,[legacy,fresh]);assert.deepEqual(store(storage).select('old'),legacy);
+  assert.equal(data.version,4);assert.deepEqual(data.characters,[legacy,fresh]);assert.deepEqual(store(storage).select('old'),legacy);
   s.remove(fresh.id);assert.deepEqual(store(storage).list(),[legacy]);
 });
 test('Character birth: version two snapshots are plain detached JSON and survive canon removal',async t=>{

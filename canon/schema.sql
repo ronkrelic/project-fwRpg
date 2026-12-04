@@ -31,5 +31,11 @@ INSERT INTO canon_definition VALUES ('creator-hair', 'short', '{"label":"Short",
 INSERT INTO canon_definition VALUES ('creator-hair', 'long', '{"label":"Long","shape":"long"}');
 INSERT INTO canon_definition VALUES ('creator-hair', 'topknot', '{"label":"Topknot","shape":"topknot"}');
 INSERT INTO canon_definition VALUES ('creator-hair', 'bald', '{"label":"Bald","shape":"bald"}');
-INSERT INTO canon_definition VALUES ('creator-palette', 'default', '{"colors":["#000000","#1c1c1c","#383838","#555555","#717171","#8d8d8d","#aaaaaa","#c6c6c6","#e2e2e2","#ffffff"]}');
-INSERT INTO canon_definition VALUES ('creator-look', 'default', '{"hair":"short","colors":{"hair":"#383838","shirt":"#8d8d8d","pants":"#555555","boots":"#1c1c1c"}}');
+INSERT INTO canon_definition VALUES ('creator-palette', 'default', '{"colors":["#111111","#3b2417","#70452b","#a66a3f","#d9b382","#fff2d5","#ffffff","#b8bec7","#646b78","#3b263f","#6f2545","#b8393f","#e05a35","#ee8b32","#f3c84b","#b8c94a","#6b9b45","#2f6e50","#2c9b8f","#55c4c6","#3979b8","#304c86","#6652a3","#a367b1"]}');
+INSERT INTO canon_definition VALUES ('creator-look', 'default', '{"hair":"short","colors":{"hair":"#3b2417","shirt":"#3979b8","pants":"#646b78","shoes":"#70452b"}}');
+
+-- Per-race authored skin shelves; all defaults are explicit data, not client guesses.
+INSERT INTO canon_definition VALUES ('creator-skin', 'human', '{"colors":["#f6dfcc","#eac4a6","#d8a37f","#c58b64","#ad714b","#8d5536","#693d29","#45291f"],"default":"#c58b64"}');
+INSERT INTO canon_definition VALUES ('creator-skin', 'elf', '{"colors":["#f6dfcc","#eac4a6","#d8a37f","#c58b64","#ad714b","#8d5536","#693d29","#45291f"],"default":"#eac4a6"}');
+INSERT INTO canon_definition VALUES ('creator-skin', 'dwarf', '{"colors":["#f6dfcc","#eac4a6","#d8a37f","#c58b64","#ad714b","#8d5536","#693d29","#45291f"],"default":"#ad714b"}');
+INSERT INTO canon_definition VALUES ('creator-skin', 'orc', '{"colors":["#b1c88d","#8dac70","#668954","#426b4b","#2b5144","#75b6ad","#4b929c","#326a8c"],"default":"#668954"}');

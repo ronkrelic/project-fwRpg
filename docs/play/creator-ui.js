@@ -30,15 +30,15 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
     field.addEventListener('focusin',()=>view.front(true));field.addEventListener('pointerdown',()=>view.front(true));
     field.addEventListener('focusout',event=>{if(!field.contains(event.relatedTarget))view.unlock();});
     function set(value){try{const colors={...draft.appearance.colors,[part]:hexColor(value)};draft={...draft,appearance:appearanceRecord({...draft.appearance,colors})};picker.value=colors[part];hex.value=colors[part];hex.setCustomValidity('');update();for(const b of swatches.children)b.setAttribute('aria-pressed',String(b.dataset.color===colors[part]));}catch(error){hex.setCustomValidity(error.message);report(error);}}
-    for(const value of look.swatches){const b=el('button');b.type='button';b.className='swatch';b.dataset.color=value;b.style.setProperty('--swatch',value);b.setAttribute('aria-label',part+' '+value);b.setAttribute('aria-pressed',String(draft.appearance.colors[part]===value));b.addEventListener('click',()=>set(value));swatches.append(b);}
+    for(const value of (part==='skin'?look.skinSwatches:look.swatches)){const b=el('button');b.type='button';b.className='swatch';b.dataset.color=value;b.style.setProperty('--swatch',value);b.setAttribute('aria-label',part+' '+value);b.setAttribute('aria-pressed',String(draft.appearance.colors[part]===value));b.addEventListener('click',()=>set(value));swatches.append(b);}
     const picker=el('input');picker.type='color';picker.id='color-'+part;picker.value=draft.appearance.colors[part];picker.setAttribute('aria-label','Custom '+part+' color picker');picker.addEventListener('input',()=>set(picker.value));
     const hex=el('input');hex.type='text';hex.value=draft.appearance.colors[part];hex.id='hex-'+part;hex.setAttribute('aria-label','Custom '+part+' hex');hex.maxLength=7;hex.addEventListener('input',()=>set(hex.value));
     const custom=panel('Custom '+part,()=>{view.front(true);picker.click();},'gear');
     field.append(swatches,custom,picker,hex);return field;}
-  function render(){controls.replaceChildren();feedback.textContent='';const model=store.options(),look=store.looks(),state=CREATOR_STEPS[step];title.textContent=state.title;copy.textContent=state.copy;document.body.dataset.creatorStep=String(step+1);
+  function render(){controls.replaceChildren();feedback.textContent='';const model=store.options(),look=store.looks(draft.race),state=CREATOR_STEPS[step];title.textContent=state.title;copy.textContent=state.copy;document.body.dataset.creatorStep=String(step+1);
     const heading=el('h3',state.title);heading.tabIndex=-1;controls.append(heading);
-    if(step<2){const kind=step===0?'race':'class';const pick=selector(step===0?'Race':'Class',step===0?model.races:model.classes,draft[kind],value=>{draft={...draft,[kind]:value};render();});controls.append(pick.wrap,benefits(kind));
-      if(step===1)controls.append(el('p','Starting kit: '+store.figure(draft).kit.join(' and ')+'. Geometry labels only; no gameplay abilities are granted.','character-hint'));
+    if(step<2){const kind=step===0?'race':'class';const pick=selector(step===0?'Race':'Class',step===0?model.races:model.classes,draft[kind],value=>{draft={...draft,[kind]:value};if(kind==='race'){const skin=store.looks(value).initial.colors.skin;draft={...draft,appearance:appearanceRecord({...draft.appearance,colors:{...draft.appearance.colors,skin}})};}render();});controls.append(pick.wrap,benefits(kind));
+      if(step===1)controls.append(el('p','Plain shirt, pants and shoes for every class. Class changes only the birth-stat ledger; no equipment is granted.','character-hint'));
       const next=panel(step===0?'Next: Class':'Next: Name and dress',()=>{if(update()){step=creatorStep(step,1);render();}},'horizon');controls.append(next,panel('Back',back));update();pick.select.focus();
     }else{
       const form=el('form');form.noValidate=true;const label=el('label','Character name');label.htmlFor='character-name';const input=el('input');input.id='character-name';input.name='character-name';input.type='text';input.required=true;input.autocomplete='off';input.value=draft.name;input.setAttribute('aria-describedby','character-name-help');input.addEventListener('input',()=>{draft={...draft,name:input.value};});
@@ -57,7 +57,7 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
       update();input.focus();
     }
   }
-  try{const model=store.options(),look=store.looks();draft={name:'',race:model.races[0].id,class:model.classes[0].id,appearance:look.initial};if(typeof createFigure!=='function')throw new Error('The procedural preview is unavailable. Creation is unavailable.');view=createFigure(canvas);document.body.classList.add('creator-open');render();}
+  try{const model=store.options(),look=store.looks(model.races[0].id);draft={name:'',race:model.races[0].id,class:model.classes[0].id,appearance:look.initial};if(typeof createFigure!=='function')throw new Error('The procedural preview is unavailable. Creation is unavailable.');view=createFigure(canvas);document.body.classList.add('creator-open');render();}
   catch(error){report(error);controls.append(panel('Back',onBack));}
   // Escape stays within native picker/dialog semantics, not the background menu.
   const escape=event=>{if(event.key==='Escape')event.stopPropagation();};area.addEventListener('keydown',escape);

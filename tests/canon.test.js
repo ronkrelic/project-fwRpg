@@ -53,8 +53,8 @@ test('canon: all repository SQL files load schema-first without invented content
   const sources = await Promise.all(CANON_FILES.map(async name => ({ name, sql: await readFile(new URL('../canon/' + name, import.meta.url), 'utf8') })));
   const loaded = await loadCanon(sources);
   try {
-    assert.deepEqual(loaded.kinds(), ['birth-class', 'birth-race', 'birth-stat', 'character-slots', 'creator-hair', 'creator-look', 'creator-palette', 'faction-bounds', 'faction-initial', 'faction-ranks', 'talent-points']);
-    const birthIds = { 'creator-hair':['bald','long','short','topknot'], 'birth-class': ['hunter','mage','rogue','warrior'], 'birth-race': ['dwarf','elf','human','orc'], 'birth-stat': ['agility','endurance','intelligence','strength','vitality','wisdom'] };
+    assert.deepEqual(loaded.kinds(), ['birth-class', 'birth-race', 'birth-stat', 'character-slots', 'creator-hair', 'creator-look', 'creator-palette', 'creator-skin', 'faction-bounds', 'faction-initial', 'faction-ranks', 'talent-points']);
+    const birthIds = { 'creator-skin':['dwarf','elf','human','orc'], 'creator-hair':['bald','long','short','topknot'], 'birth-class': ['hunter','mage','rogue','warrior'], 'birth-race': ['dwarf','elf','human','orc'], 'birth-stat': ['agility','endurance','intelligence','strength','vitality','wisdom'] };
     for (const kind of loaded.kinds()) assert.deepEqual(loaded.ids(kind), birthIds[kind] ?? ['default']);
     for (const kind of ['item', 'mount', 'pet', 'npc', 'skill', 'ability', 'talent']) assert.deepEqual(loaded.ids(kind), []);
   } finally { loaded.close(); }
@@ -135,7 +135,7 @@ test('canon: bound identifiers cannot inject SQL or change content', async t => 
 
 test('canon: deterministic lists and unknown kinds return frozen arrays', async t => {
   const loaded = await fixture(t, insert('z', 'b', {}) + insert('a', 'c', {}) + insert('z', 'a', {}));
-  assert.deepEqual(loaded.kinds(), ['a', 'birth-class', 'birth-race', 'birth-stat', 'character-slots', 'creator-hair', 'creator-look', 'creator-palette', 'z']);
+  assert.deepEqual(loaded.kinds(), ['a', 'birth-class', 'birth-race', 'birth-stat', 'character-slots', 'creator-hair', 'creator-look', 'creator-palette', 'creator-skin', 'z']);
   assert.deepEqual(loaded.ids('z'), ['a', 'b']);
   assert.deepEqual(loaded.ids('absent'), []);
   assert.ok(Object.isFrozen(loaded.ids('z')));

@@ -1960,3 +1960,50 @@ Creator execution note: the self-removing assembly ran the complete framework
 and server suites before committing the creator. The ordinary main-branch suite
 and Pages deployment also gate the published revision. No established workflow
 was changed; the temporary assembly scaffold is removed.
+
+
+## First Light — plain clothes, authored color and sleeping sound (December 3, 2026)
+
+Owner revision: all classes now show only the race body, hair and basic shirt,
+pants and shoes during creation. Sword, shield, bow, hood, staff and robe geometry
+are removed, not merely hidden. Short hair uses small tufts rather than a cap.
+Class still changes the real signed birth-stat ledger, never equipment or gameplay.
+The class step says: Choose a class label. The figure stays in plain clothes.
+These are the real class stat adjustments; no equipment or gameplay effects are granted.
+
+Skin is the first color control. creator-skin rows hold per-race shelves and explicit
+initial colors. Human, elf and dwarf each offer #f6dfcc, #eac4a6, #d8a37f, #c58b64, #ad714b, #8d5536, #693d29, #45291f.
+Orc offers #b1c88d, #8dac70, #668954, #426b4b, #2b5144, #75b6ad, #4b929c, #326a8c.
+Initial human/elf/dwarf/orc skin is respectively #c58b64, #eac4a6, #ad714b, #668954.
+Changing race changes the shelf and resets skin to that race's canon suggestion;
+custom six-digit skin hex remains allowed. No skin tone changes any stat or ability.
+
+The shared creator-palette/default is now a 24-color rainbow shelf for hair,
+shirt, pants and shoes: #111111, #3b2417, #70452b, #a66a3f, #d9b382, #fff2d5, #ffffff, #b8bec7, #646b78, #3b263f, #6f2545, #b8393f, #e05a35, #ee8b32, #f3c84b, #b8c94a, #6b9b45, #2f6e50, #2c9b8f, #55c4c6, #3979b8, #304c86, #6652a3, #a367b1.
+The smaller 24px chips retain accessible labels and pressed/focus states. Every
+palette and initial suggestion is plain public canon, pulled each load. Makers can
+edit counts/colors/defaults; missing or malformed selected skin policy fails closed.
+The initial shared look is short hair, hair #3b2417, shirt #3979b8, pants #646b78,
+shoes #70452b. Native color pickers and exact six-digit custom hex fields remain.
+Randomize includes skin, drawn from the selected race's shelf, as well as hair style
+and all four other colors. This follows the standing all-colors ruling and can be
+revised to hand-chosen skin later. Name, race, class and birth stats never roll.
+
+New writes use version 4 at the unchanged storage key
+ the-rpg-foundation:solo-characters:v1. The envelope is {version:4,characters:[...]};
+each new record is {id,name,createdAt,race,class,birthStats,appearance}, with appearance
+{hair,colors:{skin,hair,shirt,pants,shoes}} using normalized six-digit hex strings.
+Version 1 names, version 2 births and version 3 appearances remain readable without
+writes or invented skin. Version 3 keeps its original boots field; it is not renamed
+inside historical data. An explicit create/remove can write a version 4 envelope
+containing unchanged legacy objects beside new skin/shoes records. No game progress,
+account, cloud sync or cross-device persistence is implied. The world still does
+not show the created person; the success popup continues to say so explicitly.
+
+Background sound is OFF FOR NOW, not deleted forever. audio.js remains unchanged
+and asleep. app.js holds the single AMBIENT_PAD_ENABLED=false switch; both gesture
+and toggle paths refuse to start the pad while false. Settings disables the audio
+control and labels it Audio: off for now (unavailable). The status says Background
+sound is off for now. Restoring the switch restores the existing gesture-gated
+synthesizer, never autoplay. Reduced motion, native keyboard controls, front snap,
+rotation, authority ticks and byte-pinned/live-canon serving laws remain intact.

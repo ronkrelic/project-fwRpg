@@ -33,3 +33,8 @@ body.creator-open{background:#090d14;padding:20px}body.creator-open>canvas,body.
 
 /* The landscape camera offset never applies to the isolated creator stage. */
 body.creator-open canvas.creator-figure{transform:none}
+
+/* Smaller rainbow chips; labels remain accessible, custom controls remain native. */
+.swatches{grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+#choices button.swatch{min-height:24px;height:24px;border-width:1px}
+#choices button:disabled{cursor:not-allowed;opacity:.65}
