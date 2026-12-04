@@ -2638,3 +2638,165 @@ Existing hotbar proof files are ported to UISystem (their filenames stay useful)
 new ui.test.js proves section identity, clean envelopes, SaveGame and both hosts
 alongside real movement and combat. GitHub Actions on Node 24 is execution proof;
 the maker's local walk remains the true acceptance test.
+
+
+## NPC behavior execution: an opt-in minds companion
+
+### Survey, ownership and plain data
+
+MindSystem already owns cognition: immutable kind-keyed graphs, one first-matching
+transition per think, and saved per-identity cursors. This leg COMPOSES with it,
+not a competing state machine. TargetingSystem still owns current targets and
+game-declared sight and remains deliberately unsaved. Movement owns position and
+transit; CombatIntentSystem owns strikes/cooldowns; PoolSystem owns current HP.
+Conditions owns affliction lifetimes, factions reputation, encounters turn order,
+and dialogue conversations. None is replaced by an autonomous NPC scheduler.
+
+BehaviorSystem (src/systems/behavior.js) owns only enrollment, intent serials and
+patrol indices. It reads live authorities, calls minds.think with measured facts,
+and executes its static JSON intent through movement.move / cancel or
+combat.attack. It never assigns position, HP or cooldown. Census: **35 to 36
+system modules**. DEFAULT_MANIFEST and all existing production methods stay
+unchanged; no new service is scheduled unless opted in.
+
+Makers still registerBehavior(mindRegistry,graph). The key equals entity kind;
+there are no per-entity graph overrides. Here is a minimal authored graph (the
+state/kind names are examples, not a built-in game catalog):
+
+```js
+registerBehavior(mindRegistry, {
+  key: 'authored-kind', entry: 'watching', states: [
+    { key: 'watching', intent: { type: 'wait' }, transitions: [
+      { next: 'approaching', conditions: [{ type: 'flag', flag: 'hasTarget' }] }
+    ] },
+    { key: 'approaching', intent: { type: 'follow', stopDistance: 1 }, transitions: [
+      { next: 'escaping', conditions: [{ type: 'statAtMost', stat: 'poolFraction', value: 0.3 }] },
+      { next: 'watching', conditions: [{ type: 'flag', flag: 'hasTarget', value: false }] },
+      { next: 'striking', conditions: [{ type: 'statAtMost', stat: 'targetDistance', value: 1 }] }
+    ] },
+    { key: 'striking', intent: { type: 'attack', attackKey: 'authored-strike' }, transitions: [
+      { next: 'escaping', conditions: [{ type: 'statAtMost', stat: 'poolFraction', value: 0.3 }] },
+      { next: 'watching', conditions: [{ type: 'flag', flag: 'hasTarget', value: false }] },
+      { next: 'approaching', conditions: [{ type: 'statAtLeast', stat: 'targetDistance', value: 1.01 }] }
+    ] },
+    { key: 'escaping', intent: { type: 'retreat', distance: 4 }, transitions: [
+      { next: 'watching', conditions: [{ type: 'statAtLeast', stat: 'poolFraction', value: 0.6 }] }
+    ] }
+  ]
+});
+const minds = new MindSystem({ registry: mindRegistry, entities, events });
+const behavior = new BehaviorSystem({ minds, targeting, entities, movement,
+  combat, pools, events, profiles: {
+    'authored-kind': { radius: 10, targetKinds: ['authored-eligible-kind'], poolKey: 'authored-vital' }
+  }
+});
+// Spawn population, enroll movement and open vital pools FIRST.
+behavior.register(npcIdentity, { controller: npcController });
+// Apply game-owned visibility/hostility policy BEFORE declaring directed sight.
+targeting.declareSight(npcIdentity, targetIdentity);
+behavior.tick();
+```
+
+Import MindSystem/registerBehavior from minds.js and BehaviorSystem/withBehavior
+from behavior.js. Each profile is exactly {radius,targetKinds,poolKey}: radius
+is finite nonnegative world units; targetKinds are unique string keys. All
+eligible visible candidates in radius need the real pool opened. Missing
+services/graphs/pools fail loudly, not as invented negative world facts.
+Facts are flags.hasTarget; stats.poolCurrent, poolMaximum, poolFraction (0..1,
+zero for zero maximum); and targetDistance only with a target. The existing mind
+guards, authored order and one-transition rule apply. Facts are not saved.
+
+Only opted-in executor intents use these CLOSED shapes. Ordinary minds intents
+remain opaque JSON exactly as before:
+
+- {type:'wait'} cancels owned transit and watches without moving.
+- {type:'move',destination:{x,y,z}} travels to an authored place, never teleports.
+- {type:'follow',stopDistance} approaches the selected target.
+- {type:'retreat',distance} requests a straight route away from that target.
+- {type:'attack',attackKey} uses the authored combat attack catalog.
+- {type:'patrol',waypoints:[{x,y,z},...]} loops an authored home route in order.
+
+All points include z (zero for 2D). Movement retains speed, bound and conflict
+validation; combat retains range, damage, controller and cooldown validation.
+Refusals remain plain receipts. Target-dependent verbs without targets return a
+reason. Dead NPCs cancel transit and do not think/attack. Retired enrollments are
+omitted from saves and pruned on tick. unregister(identity) releases enrollment,
+owned transit and target, never population or the existing mind cursor.
+
+### Determinism and judgment calls open for overrule
+
+NO randomness, seeded or otherwise, no wall clock, no hidden loop. NPCs tick in
+codepoint identity order. Target selection is nearest living eligible entity in
+the inclusive radius, with codepoint identity tie-breaks. Sight must ALREADY be
+declared: proximity is not a raycast. Kind eligibility is not inferred faction
+hostility. Exact overlap retreat chooses positive x. Patrol is deterministic,
+not random wandering. Steering is reconsidered at route completion; cursor
+changes, non-null target changes/loss, wait and attack cancel owned routes via
+movement.cancel. These policies, verb/fact vocabulary and the schedule below
+are explicit composition choices, not changes to existing authorities.
+
+Reserve the NPC controller and behavior: intent-ID namespace for this executor.
+Opted-in enrollees must have one BehaviorSystem caller of minds.think. Snapshot
+and enrollment verbs reject reentry during a tick. There is no cross-authority
+transaction: chosen actions are validated AFTER minds.think commits its cursor;
+prior authority commits survive later malformed actions/service failures, like
+dialogue effects and host ticks. Fix authored data rather than blindly replaying
+failed ticks. Pool reads retain their existing lazy maximum-clamp semantics;
+the executor never implements a parallel HP ledger.
+
+### Save and host composition
+
+behavior.snapshot() is exactly {profiles,records}, each record exactly
+{identity,controller,sequence,waypoint}. The cursor stays ONLY in minds; route
+progress stays in movement, cooldown/history in combat, currents in pools and
+interface state in UI. Save BETWEEN operations. Static BehaviorSystem.restore
+constructs silently against fresh peers, validates progress/controllers and
+never replays actions/events. No migration shim or legacy support was added.
+
+withBehavior(manifest,behavior) requires entities,minds,movement,pools,combat,
+and appends the opt-in behavior key last. Compose existing withMovement,
+withCombat and withUI seams first. services.behavior is {targeting} or a factory
+(restored => ({targeting:freshTargeting})); dependencies are ALWAYS rebound to
+restored peers. UI retains its existing learned/events factory. The built-in
+minds adapter still needs its registry and ordinary subscription bus.
+
+Targeting remains UNSAVED by its standing contract. Restore REQUIRES a fresh
+empty TargetingSystem. Game composition must re-declare sight before resuming.
+With the same graph and live perception, persistent decisions, serials, patrol
+progress, routes, cooldowns and HP continue exactly. Reacquisition from an empty
+target authority does not cancel a saved in-flight route. Volatile target events
+occur again: exact persistent continuation does not promise identical transient
+target-event history. Changed visibility is new input, not a stale saved target.
+
+Both LocalHost and ServerHost accept optional behavior alongside movement,
+combat and ui. Schedule: authored hooks, movement, combat, THEN behavior. New
+routes advance NEXT tick. UI stays untimed; omitting behavior preserves the old
+schedule. Hosts remain composition roots, not gameplay state authorities:
+
+```js
+const host = new LocalHost({ events, clock, savegame, applyWish,
+  movement, combat, ui, behavior });
+host.tick(1000);
+// ServerHost also needs its ordinary validation/view/session policies.
+```
+
+### Events and exclusions
+
+Existing mind.transitioned, target.acquired/cleared, movement and combat events
+remain authoritative. New frozen plain payloads are:
+
+- behavior.started / behavior.changed: {identity,previous,state,reason}.
+- behavior.targetAcquired / behavior.targetLost: {identity,target,reason}.
+- behavior.decided: {identity,state,action,...authorityReceipt}.
+
+Started means first chosen cursor, not population birth; self-edges do not emit
+changed. Waiting, missing-target and cooldown receipts give plain reasons. No
+event history is saved in the companion.
+
+Out of scope: pathfinding, terrain, collision, navigation meshes, raycasts,
+stealth, faction hostility, encounter scheduling, new damage formulas, DOM or
+rendering, game content catalogs and random behavior. Existing Node 24 CI runs
+tests/behavior.test.js: real movement.lookup progress, combat-to-pool damage,
+authored flee, deterministic replay, mid-behavior SaveGame continuation and both
+hosts alongside real movement/combat/UI. The owner's local walk remains the
+true acceptance test.

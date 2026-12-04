@@ -16,13 +16,13 @@ export class LocalHost {
   get canon() { return sharedCanon; }
   #events; #savegame; #runner; #validate; #busy = false;
   /**
-   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?, ui?}.
+   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?, ui?, behavior?}.
    * Validator receives a frozen wish at submission, returns boolean; false names
    * the refused operation in submit's receipt. Recheck time-sensitive permissions
    * in authored applyWish when desired. Without validator all valid data accepts.
    * @returns {LocalHost} Fresh session. @throws {TypeError} Invalid services.
    */
-  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null, ui = null }) {
+  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null, ui = null, behavior = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if (validateWish !== null && typeof validateWish !== 'function') throw new TypeError('Wish validator must be a function');
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
@@ -35,9 +35,13 @@ export class LocalHost {
     // Do not schedule ticks or copy interface state into the host.
     if (ui !== null && (typeof ui?.section !== 'function' || typeof ui?.snapshot !== 'function')) throw new TypeError('UI section and snapshot required');
     if (combat !== null && typeof combat?.tick !== 'function') throw new TypeError('Combat tick required');
+    // Opt-in decisions observe the completed movement/combat boundary.
+    // Newly issued routes advance next tick; no host-owned decision state.
+    if (behavior !== null && typeof behavior?.tick !== 'function') throw new TypeError('Behavior tick required');
     const scheduled = movement === null ? hooks : [...hooks, () => movement.tick()];
+    const acted = combat === null ? scheduled : [...scheduled, () => combat.tick()];
     this.#runner = new TickRunner({ clock, applyWish,
-      hooks: combat === null ? scheduled : [...scheduled, () => combat.tick()] });
+      hooks: behavior === null ? acted : [...acted, () => behavior.tick()] });
   }
   /**
    * @param {object} input Plain wish. @returns {object} Frozen acceptance receipt.

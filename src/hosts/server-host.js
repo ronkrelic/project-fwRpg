@@ -21,14 +21,14 @@ export class ServerHost {
   /**
    * @param {object} options {events, savegame, clock, entities, applyWish,
    * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
-   * hooks?, topics?:string[], movement?, combat?, ui?}. Unlike solo, validation and view policy are REQUIRED.
+   * hooks?, topics?:string[], movement?, combat?, ui?, behavior?}. Unlike solo, validation and view policy are REQUIRED.
    * Validation receives detached frozen data and trusted binding, never wire identity.
    * topics explicitly selects ordinary committed bus events for replication as
    * {topic,payload}. snapshotRecords projects granular pictures, NOT the full save.
    * @throws {TypeError} Invalid services or policy. No network is opened here.
    */
   constructor({ events, savegame, clock, entities, applyWish, validateWish,
-    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null, ui = null }) {
+    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null, ui = null, behavior = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
     if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
@@ -42,9 +42,13 @@ export class ServerHost {
     // Do not schedule ticks or copy interface state into the host.
     if (ui !== null && (typeof ui?.section !== 'function' || typeof ui?.snapshot !== 'function')) throw new TypeError('UI section and snapshot required');
     if (combat !== null && typeof combat?.tick !== 'function') throw new TypeError('Combat tick required');
+    // Opt-in decisions observe the completed movement/combat boundary.
+    // Newly issued routes advance next tick; no host-owned decision state.
+    if (behavior !== null && typeof behavior?.tick !== 'function') throw new TypeError('Behavior tick required');
     const scheduled = movement === null ? hooks : [...hooks, () => movement.tick()];
+    const acted = combat === null ? scheduled : [...scheduled, () => combat.tick()];
     this.#runner = new TickRunner({ clock, applyWish,
-      hooks: combat === null ? scheduled : [...scheduled, () => combat.tick()] });
+      hooks: behavior === null ? acted : [...acted, () => behavior.tick()] });
     this.#sessions = new SessionManager({ entities, snapshot: () => {
       this.#idle();
       this.#busy = true;
