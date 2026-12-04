@@ -2007,3 +2007,8 @@ control and labels it Audio: off for now (unavailable). The status says Backgrou
 sound is off for now. Restoring the switch restores the existing gesture-gated
 synthesizer, never autoplay. Reduced motion, native keyboard controls, front snap,
 rotation, authority ticks and byte-pinned/live-canon serving laws remain intact.
+
+Revision execution note: the self-removing Actions assembly proved the README
+prefix, all unrelated canon lines, the serving mirror and protected boundaries,
+then ran the complete framework and server suites before committing this revision.
+The ordinary main-branch suite and Pages deployment verify the final published HEAD.
