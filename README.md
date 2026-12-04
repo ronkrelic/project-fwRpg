@@ -1652,3 +1652,52 @@ part of the Pages runtime mirror. The added live-canon test ties this rule to
 the real host/loader import chain, every SQL file and the absence of persistent
 client caches. Browser inspection must additionally confirm the actual HTTP
 requests; a source test alone is not an HTTP trace.
+
+
+## First Light — the first example project, dressed for makers
+
+First Light is example project 01 for this JavaScript web-based game maker, not
+a finished game or a fixed facade. Open docs/play/index.html, style.css and
+app.js, make a copy, and change them in an afternoon. A future game fork can
+replace this skin without replacing the foundation underneath it.
+
+The classic fantasy title lockup centers THE RPG FOUNDATION in a system serif,
+with CSS gold, an original inline-SVG flourish and the quiet line “We wake worlds.”
+Stone-dark panels have beveled gold borders, original local SVG door icons and
+a warm focus/hover glow. The centered menu sits over the same low-poly night,
+traveler, campfire and 300-second amber dawn. An inert corner frame and radial
+vignette compose the shot; they own no input and add no world authority. There
+are no external fonts, images, samples or ornament requests.
+
+### A small reskin lesson
+
+1. Start with the palette tokens and panel bevels in style.css. The system serif
+   stack and gold gradient are replaceable paint, not a dependency.
+2. Edit the inline SVG symbols and menu-panel template in index.html. The glyphs
+   are original fragment references, hidden from assistive technology; actual
+   labels remain text in real buttons and links. No picture acts as a button.
+3. Read decoratePanel in app.js: it clones the template without changing native
+   Enter/Space behavior, disabled states, aria-pressed toggles or heading focus.
+   Tab remains native and Escape still returns to the main menu.
+4. Keep scenery separate from authority. world.js, scene.js, menu.js and audio.js
+   are byte-identical to the original First Light revision 4d6af0a. New design
+   tests pin those bytes so a presentation refactor cannot silently rewrite them.
+
+Both the operating-system reduced-motion preference and the existing Settings
+toggle suppress the new CSS transitions. There is no decorative pulse loop.
+The existing setting still controls the renderer in exactly the same way.
+
+All honest doors remain: Solo opens New Game, Continue and Back; New Game only
+restarts the real local example world, not a campaign; Continue explains that
+nothing is persisted. Multiplayer opens Co-op and Online, each an explicit
+coming-soon door with no connection. Settings changes audio and reduced motion.
+Exit explains browser-tab ownership and offers the real foundation link. Sound
+is still silent until a user gesture and synthesized with Web Audio only.
+
+The previous laws remain in force: public canon is pulled on every page load
+through the production SQL loader, byte-pinned serving mirrors must change in
+the same commit as their sources, and private server data never crosses into
+the client. Offline play uses whatever canon that load pulled; the next online
+load takes the fresh truth. No service worker or long-term canon cache is added.
+The renderer fence remains sanctioned only within docs/play/. No gameplay,
+browser persistence or multiplayer has been added by this reskin.

@@ -1,16 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#0b1018"><meta name="description" content="First Light: a real local framework world behind a quiet start screen.">
-<link rel="icon" href="data:,"><title>First Light · The RPG Foundation</title><link rel="stylesheet" href="./style.css">
+<meta name="theme-color" content="#0b1018">
+<meta name="description" content="First Light: the first editable example project for The RPG Foundation JavaScript game maker.">
+<link rel="icon" href="data:,"><title>First Light · The RPG Foundation</title>
+<link rel="stylesheet" href="./style.css">
 <script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>
-<script type="module" src="./app.js"></script></head>
-<body><canvas aria-hidden="true"></canvas><div class="veil" aria-hidden="true"></div>
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<!-- LESSON 1: scenery owns no menu state. These fixed layers never receive input. -->
+<canvas aria-hidden="true"></canvas>
+<div class="veil" aria-hidden="true"></div>
+<div class="frame" aria-hidden="true">
+  <svg class="corner corner--tl" viewBox="0 0 100 100" focusable="false"><path d="M4 94V4h90M13 75V13h62M19 48c0-32 41-35 41-13 0 14-22 16-19 3 2-7 12-5 9 1M20 20c15 0 13 21 0 20M31 10 38 3l7 7-7 7Z"/></svg>
+  <svg class="corner corner--tr" viewBox="0 0 100 100" focusable="false"><path d="M4 94V4h90M13 75V13h62M19 48c0-32 41-35 41-13 0 14-22 16-19 3 2-7 12-5 9 1M20 20c15 0 13 21 0 20M31 10 38 3l7 7-7 7Z"/></svg>
+  <svg class="corner corner--bl" viewBox="0 0 100 100" focusable="false"><path d="M4 94V4h90M13 75V13h62M19 48c0-32 41-35 41-13 0 14-22 16-19 3 2-7 12-5 9 1M20 20c15 0 13 21 0 20M31 10 38 3l7 7-7 7Z"/></svg>
+  <svg class="corner corner--br" viewBox="0 0 100 100" focusable="false"><path d="M4 94V4h90M13 75V13h62M19 48c0-32 41-35 41-13 0 14-22 16-19 3 2-7 12-5 9 1M20 20c15 0 13 21 0 20M31 10 38 3l7 7-7 7Z"/></svg>
+</div>
+<!-- LESSON 2: original, inline SVG glyphs. Local fragment references only; no image files. -->
+<svg class="icon-library" aria-hidden="true" focusable="false"><defs>
+<symbol id="icon-traveler" viewBox="0 0 24 24"><path d="M8 20v-6m0-4V7m0-3a2 2 0 1 0 0 .1M5 12l3-2 3 3m-3 1 4 6m3-15 2-2 2 2m-2-2v18"/></symbol>
+<symbol id="icon-companions" viewBox="0 0 24 24"><path d="M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm10 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2 20v-3c0-5 10-5 10 0v3m0 0v-3c0-5 10-5 10 0v3"/></symbol>
+<symbol id="icon-gear" viewBox="0 0 24 24"><path d="M10 2h4l.7 3 2 .9 2.6-1.5 2 3.4-2.2 2v2.4l2.2 2-2 3.4-2.6-1.5-2 .9-.7 3h-4l-.7-3-2-.9-2.6 1.5-2-3.4 2.2-2V9.8l-2.2-2 2-3.4 2.6 1.5 2-.9.7-3ZM15 11a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z"/></symbol>
+<symbol id="icon-door" viewBox="0 0 24 24"><path d="M4 21V3h14v18M8 21V6l10-3m-6 10h.1M2 21h20"/></symbol>
+<symbol id="icon-quill" viewBox="0 0 24 24"><path d="M4 20 19 3c2 6-2 11-8 11m-6 6 2-7 8-8m-7 6 4 1M3 21h7"/></symbol>
+<symbol id="icon-key" viewBox="0 0 24 24"><path d="M14 10a5 5 0 1 0 0-.1ZM10 14l-7 7m1-4 3 3m0-6 3 3"/></symbol>
+<symbol id="icon-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="icon-horizon" viewBox="0 0 24 24"><path d="M2 17h20M3 13a9 9 0 0 1 18 0M8 3c-3 5-3 9-1 13m9-13c3 5 3 9 1 13M3 9h18M5 21h14"/></symbol>
+<symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3V9Zm13-1c3 2 3 6 0 8m3-11c5 4 5 10 0 14"/></symbol>
+<symbol id="icon-leaf" viewBox="0 0 24 24"><path d="M4 20 17 7M5 16C-1 4 12 2 21 3c0 11-5 17-13 14m3-6 1 5m-5-7 5-1"/></symbol>
+</defs></svg>
+<!-- Clone this decoration INTO a real button/link, never turn a picture into a control. -->
+<template id="menu-panel"><span class="panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><use href="#icon-traveler"></use></svg></span><span class="panel-label"></span><span class="panel-mark" aria-hidden="true">◆</span></template>
 <a class="skip" href="#menu-title">Skip to menu</a>
-<header><a href="../">THE RPG FOUNDATION</a><span>RELIC &amp; EMBER STUDIOS</span></header>
-<main><section class="intro"><p class="eyebrow">FIRST LIGHT / THE RENDERING ERA</p><h1>We wake<br><em>worlds.</em></h1><p class="subtitle">Before the story, a light on the horizon.</p></section>
-<section class="glass" aria-label="Start menu"><div class="rule"></div><h2 id="menu-title" tabindex="-1">First Light</h2><p id="menu-copy">A quiet beginning. A real world behind the glass.</p><nav id="choices" aria-label="Game menu"></nav></section>
-<noscript><p>This start screen needs JavaScript. No world is running. <a href="../">Return to the foundation</a>.</p></noscript>
+<header class="title-lockup">
+  <p class="eyebrow">FIRST LIGHT <span aria-hidden="true">◆</span> EXAMPLE PROJECT 01</p>
+  <h1 aria-label="THE RPG FOUNDATION"><span class="title-small">THE RPG</span> <span class="title-large">FOUNDATION</span></h1>
+  <svg class="title-flourish" viewBox="0 0 360 24" aria-hidden="true" focusable="false"><path d="M2 12h123c17 0 24-9 35-9m-35 9c17 0 24 9 35 9M358 12H235c-17 0-24-9-35-9m35 9c-17 0-24 9-35 9M171 12l9-9 9 9-9 9Z"/></svg>
+  <p class="tagline">We wake worlds.</p>
+</header>
+<main>
+  <section class="glass" aria-label="Start menu">
+    <h2 id="menu-title" tabindex="-1">First Light</h2>
+    <p id="menu-copy">A quiet beginning. A real world behind the glass.</p>
+    <nav id="choices" aria-label="Game menu"></nav>
+  </section>
+  <noscript><p>This example needs JavaScript. No world is running. <a href="../">Return to the foundation</a>.</p></noscript>
 </main>
 <aside class="world"><p id="world-status" role="status" data-state="loading">Waking the local world…</p><details><summary>Behind the glass</summary><p id="evidence">Loading actual framework authorities…</p><p>One population authority. View-only walking path, not movement simulation. No gameplay, browser saves or multiplayer connection.</p></details></aside>
 <footer><span>Designed and Made by Relic &amp; Ember Studios</span><span id="sound-status">Silent until the first interaction</span></footer>

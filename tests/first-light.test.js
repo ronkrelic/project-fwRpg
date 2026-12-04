@@ -31,7 +31,8 @@ test('First Light: start files exist and local import map resolves real vendored
   for (const target of Object.values(map.imports)) assert.ok((await readFile(new URL(target, new URL('docs/play/', root)))).length > 0);
   assert.match(await read('docs/vendor/three/build/three.module.js'), /from '\.\/three.core.js'/);
   assert.match(html, /Designed and Made by Relic &amp; Ember Studios/);
-  assert.match(html, /We wake<br><em>worlds\.<\/em>/);
+  assert.match(html, /<p class="tagline">We wake worlds\.<\/p>/);
+  assert.match(html, /<h1 aria-label="THE RPG FOUNDATION">/);
 });
 test('First Light: client references no external assets, services, dependencies or persistence', async () => {
   for (const path of await walk('docs/play')) {
