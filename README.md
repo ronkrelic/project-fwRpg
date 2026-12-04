@@ -2415,3 +2415,116 @@ The unchanged default SaveGame manifest still has 25 saved authorities; opting i
 with withMovement adds the movement authority for 26 in that composed manifest.
 The two server census assertions now expect 34 modules without relaxing their
 25-default-authority or no-canon-write checks.
+
+
+## Combat leg: generic attack intents (opt-in, December 2026)
+
+This is a maker system, not a game rule set.
+
+### Authorities and compatibility
+
+- New `CombatIntentSystem` in `src/systems/combat-intents.js` owns ONLY per-attacker
+  cooldowns and accepted intent/history (the last strike is the engagement view).
+  Existing `CombatSystem` in `combat.js` remains the unchanged d20 resolver: no
+  existing production API or default save behavior is replaced.
+- Survey found the existing vitals authorities: `StatBlock` owns maxima and
+  `PoolSystem` owns current resources. They are reused WITHOUT source changes;
+  no second health/vitals authority is added. Trusted composition registers a
+  pool definition against an authored max stat and explicitly opens that pool.
+  The combat option `healthPool` selects its key (default `health`).
+- Movement's frozen `lookup(identity)` supplies position AND controller enrollment;
+  combat stores neither a second placement nor a second controller mapping.
+  Authentication is the host's responsibility: never trust a wire controller ID.
+- No HUD/presentation system was found among the 34 pre-leg system modules.
+  Hotbar is data/slot management, not a HUD. This leg adds one system module (35
+  total), not rendering. All new source is headless plain JS with no dependencies.
+
+### API and data
+
+Construct `new CombatIntentSystem({entities,movement,pools,clock,events,
+attacks?,healthPool?})` with the SAME world services used by movement and pools.
+`attacks` is a plain keyed object, for example
+`{ tap: { damage: 3, range: 2, cooldown: 750 } }`. Omitted fields use exported
+`ATTACK_DEFAULTS = {damage:1, range:1, cooldown:1000}`; an omitted catalog provides
+key `default`. Units are pool units, movement world units and milliseconds.
+Definitions are detached/frozen at construction; canon abilities are NOT read.
+
+`attack(controller, {identity,target,id,attackKey})` returns a frozen accepted
+strike or `{accepted:false,reason}`. It validates closed plain intent shape,
+known definition, existing/movement-enrolled attacker, ownership, existing target
+and both positions, unique per-attacker intent ID, cooldown, safe arithmetic,
+Euclidean 3D distance <= range, and positive attacker/target vital current.
+Missing pools reject; combat never invents HP. Damage/range accept finite values
+0..1e12; cooldown and clock require nonnegative safe integer milliseconds. Zero
+damage/range/cooldown are meaningful. No randomness or implicit attack formulas.
+
+`tick()` emits elapsed cooldown readiness once; hosts schedule it explicitly.
+An attack may land at its deadline without a prior tick. `lookup(identity)` and
+`snapshot()` return detached/frozen combat-only pictures. Accepted IDs persist
+for replay protection; rejected IDs do not consume cooldown or history.
+
+### Events and vitals
+
+Only `pools.damage(target, healthPool, amount, source)` applies damage. Its existing
+`pool.changed` / `pool.depleted` events publish first; combat observes the
+returned zero-current transition rather than writing HP. Healing remains
+`pools.heal(...)`, with existing `pool.changed` / `pool.revived` notifications.
+External depletion remains a pool event; combat's defeat notification describes
+ONLY a defeat caused by this resolver, not a global death/respawn policy.
+
+Then combat publishes `combat.accepted`, `combat.landed`, `combat.damageDealt`,
+optional `combat.cooldownStarted`, then `combat.defeated` if that strike depleted
+the target. Strike data carries `attacker,target,id,attackKey,poolKey,amount,applied,
+attackerPosition,targetPosition` (positions captured at strike time, not live
+references). `combat.cooldownReady` carries the last strike and `remaining:0`;
+started carries its duration in `remaining`. `combat.rejected` carries available
+attacker/target/id and a plain reason. Reentrant mutation is refused; recursive
+rejection events are suppressed. No existing `combat.attack` / `combat.damage`
+legacy topic payload is changed. Observers must not mutate linked authorities
+while any system commits, consistent with existing pool/ability contracts.
+
+### Save and host composition
+
+`withCombat(manifest, combat)` returns a NEW opt-in manifest. Compose movement
+with `withMovement` first and include the ordinary fresh stats/pools adapters;
+required keys are `entities,movement,pools`. Combat restores AFTER those services
+(and before encounters when present), using `services.combat.clock`; movement
+uses `services.movement.clock`. Pass the SAME new clock to both. Keep restored
+pools bound to restored StatBlocks, not old instances; swap the returned graph
+together. HP persists only in the pool save; maxima persist only in stats.
+Cooldowns save REMAINING milliseconds and rebase at load: offline time does not
+advance them. Restore is silent and rejects malformed records. Default manifests
+and old saves stay exact unless explicitly composed; no save-versioning work here.
+
+`LocalHost` and `ServerHost` accept optional `combat` just like `movement`.
+Their hooks run existing authored hooks, then movement, then combat. Authored
+`applyWish` dispatches attacks using a trusted controller. Hosts own no combat
+state, HP, or automatic attack selection. Existing behavior is unchanged when
+combat is omitted. New `tests/combat-intents.test.js` executes under the unchanged
+Node 24 standard CI glob, including real host/movement/pool round trips.
+
+### Scope and decisions open to overrule
+
+This leg implements attack resolution, range via authoritative positions,
+cooldowns, and integration with existing vitals. It does NOT implement abilities
+or canon wiring, NPC decisions, aggro, terrain/line-of-sight, respawn, loot, death
+consequences, or rendering. No First Light behavior, creator/admin UI or canon
+SQL is changed. Every changed/added src file is mirrored byte-identically in
+`docs/runtime/src` in the same commit; the parity guard stays untouched.
+
+Judgment calls for owner overrule: a parallel generic resolver rather than a
+breaking rewrite of d20 combat; movement enrollment reused for ownership; fixed
+damage/always-land valid attacks; Euclidean 3D range; self-targeting allowed (no
+implicit team/friendly-fire policy); default health pool key and data/size/time
+bounds above; full lifetime accepted-ID retention (unbounded like movement);
+last strike as history/engagement view; pool notifications before combat events;
+no global defeat relay or implicit regen/respawn. CooldownReady is tick-driven,
+so an overdue attack can replace its pending ready notification before a tick.
+These choices are explicit bootstrap conventions, not canon or variance.
+
+Proposed NEXT wiring, requiring owner approval: translate selected abilities
+shelf rows into a validated plain attack catalog in trusted composition, retaining
+stable keys, never embedding SQL/canon reads in combat. Agree on the mapping and
+cost/eligibility authority first; do not silently reuse d20 formulas or duplicate
+ability cooldowns. NPC decisions and save versioning remain later separate legs.
+CI execution proves automated contracts; the owner's local walk is the true test.
