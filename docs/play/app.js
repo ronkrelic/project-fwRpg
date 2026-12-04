@@ -3,7 +3,7 @@
  * Edit index.html's SVG symbols and style.css to reskin the native menu panels.
  * This module translates input into the existing honest doors. Presentation must
  * never invent an entity: world.js owns authority and scene.js observes its events.
- * Audio is synthesized only after a gesture. Only character-name records persist;
+ * Audio is synthesized only after a gesture. Only plain character-birth records persist;
  * the injected character store owns validation, never this DOM coordinator.
  */
 import { pages } from './menu.js';
@@ -54,7 +54,7 @@ function restart(character = null) {
   world.host.submit({ operation: 'spawn', kind: 'traveler' });
   world.host.tick(0);
   status.textContent = world.character
-    ? world.character.name + ' has arrived · fresh demo world · browser-only character name · no gameplay progress saved'
+    ? world.character.name + ' has arrived · fresh demo world · browser-only character record · no gameplay progress saved'
     : 'A real traveler has arrived · demo world running · no gameplay progress saved';
   status.dataset.state = 'running';
   previous = undefined; lastEvidence = -1;

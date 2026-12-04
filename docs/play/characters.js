@@ -1,10 +1,11 @@
 /**
- * Browser-only solo character names: plain data, not a game-progress authority.
+ * Browser-only solo birth records: plain data, not a game-progress authority.
  * Inject a Storage-compatible getItem/setItem pair; headless tests need no DOM.
  * Every operation rereads storage. Canon is the production load's read-only face,
  * never copied into a save. A reduced cap preserves old names but refuses births.
  * @module play/characters
  */
+import { birthOptions, birthComposition, birthStats } from './birth.js';
 export const CHARACTER_KEY = 'the-rpg-foundation:solo-characters:v1';
 /** Read the authored policy with no JavaScript fallback or second default. */
 export function characterCap(canon) {
@@ -23,12 +24,23 @@ export function characterName(value) {
 }
 /** Validate the exact portable record; reject malformed data without overwriting it. */
 export function characterRecord(value) {
-  if (!value || Object.keys(value).sort().join(',') !== 'createdAt,id,name'
-    || typeof value.id !== 'string' || !value.id || typeof value.createdAt !== 'string'
-    || !Number.isFinite(Date.parse(value.createdAt)) || characterName(value.name) !== value.name) {
-    throw new Error('Invalid browser character record. Nothing was overwritten.');
+  const keys = value && Object.keys(value).sort().join(',');
+  const legacy = keys === 'createdAt,id,name';
+  const current = keys === 'birthStats,class,createdAt,id,name,race';
+  if ((!legacy && !current) || typeof value.id !== 'string' || !value.id
+    || typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))
+    || characterName(value.name) !== value.name) throw new Error('Invalid browser character record. Nothing was overwritten.');
+  const record = { id: value.id, name: value.name, createdAt: value.createdAt };
+  if (current) {
+    // Historical IDs/stats remain valid even after a maker removes canon choices.
+    if (typeof value.race !== 'string' || !value.race || typeof value.class !== 'string' || !value.class
+      || !value.birthStats || typeof value.birthStats !== 'object' || Array.isArray(value.birthStats)
+      || !Object.keys(value.birthStats).length || !Object.values(value.birthStats).every(Number.isSafeInteger)) {
+      throw new Error('Invalid browser character record. Nothing was overwritten.');
+    }
+    Object.assign(record, { race: value.race, class: value.class, birthStats: Object.freeze({ ...value.birthStats }) });
   }
-  return Object.freeze({ id: value.id, name: value.name, createdAt: value.createdAt });
+  return Object.freeze(record);
 }
 /**
  * @param {object} options canon, storage; optional deterministic id/now test seams.
@@ -43,24 +55,28 @@ export function createCharacters({ canon, storage, id = () => globalThis.crypto.
     if (raw === null) return [];
     try {
       const data = JSON.parse(raw);
-      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || data.version !== 1 || !Array.isArray(data.characters)) throw new Error();
+      if (!data || Object.keys(data).sort().join(',') !== 'characters,version' || ![1, 2].includes(data.version) || !Array.isArray(data.characters)) throw new Error();
       const records = data.characters.map(characterRecord);
+      if (data.version === 1 && records.some(record => 'birthStats' in record)) throw new Error();
       if (new Set(records.map(r => r.id)).size !== records.length || new Set(records.map(r => r.name.toLowerCase())).size !== records.length) throw new Error();
       return records;
     } catch { throw new Error('Browser character data is invalid. Nothing was overwritten.'); }
   }
   function write(characters) {
-    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 1, characters })); }
+    try { storage.setItem(CHARACTER_KEY, JSON.stringify({ version: 2, characters })); }
     catch { throw new Error('Browser character storage could not be written. No character was changed.'); }
   }
   return Object.freeze({
     limit: () => characterCap(canon), list,
-    create(value) {
+    options: () => birthOptions(canon),
+    birth: (race, job) => birthComposition(canon, race, job),
+    create(value, race, job) {
       const name = characterName(value), records = list();
       if (records.some(r => r.name.toLowerCase() === name.toLowerCase())) throw new Error('A character named “' + name + '” already exists in this browser.');
       const cap = characterCap(canon);
       if (records.length >= cap) throw new Error('This browser has reached its canon limit of ' + cap + ' characters. Remove a character before creating another.');
-      const record = characterRecord({ id: id(), name, createdAt: now() });
+      const stats = birthStats(canon, race, job);
+      const record = characterRecord({ id: id(), name, createdAt: now(), race, class: job, birthStats: stats });
       if (records.some(r => r.id === record.id)) throw new Error('Character identity collision. Nothing was changed.');
       write([...records, record]); return record;
     },

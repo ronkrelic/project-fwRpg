@@ -1,13 +1,13 @@
 /**
- * Thin native-DOM lesson: a name form, a local list and an explicit remove door.
+ * Thin native-DOM lesson: a birth form, a local list and an explicit remove door.
  * The injected store owns validation/persistence; onBirth alone resets the real
  * world. textContent renders saved names, never HTML. No gameplay save is claimed.
  * @module play/character-ui
  */
 export const CHARACTER_COPY = Object.freeze({
-  create: 'Save a character name in this browser only, then birth a fresh traveler. No gameplay or progress is saved.',
-  select: 'Choose a name saved in this browser only. Selection births a fresh demo world; no gameplay or progress is saved.',
-  empty: 'No characters are saved in this browser yet. Create Character now saves a name here, not gameplay or progress.',
+  create: 'Save a character name, race, class and birth stats in this browser only, then birth a fresh traveler. No gameplay or progress is saved.',
+  select: 'Choose a character saved in this browser only. Selection births a fresh demo world; no gameplay or progress is saved.',
+  empty: 'No characters are saved in this browser yet. Create Character now saves a name, race, class and birth stats here, not gameplay or progress.',
   remove: 'Remove this character from this browser? This cannot be undone. No gameplay progress is stored.'
 });
 /** Native elements keep standard labels, Enter submission, Tab order and focus. */
@@ -39,12 +39,39 @@ export function createCharacterUI({ store, choices, copy, title, decoratePanel, 
         input.required = true; input.autocomplete = 'off'; input.setAttribute('aria-describedby', 'character-name-help');
         const help = element('p', 'Use 2–32 letters, with internal spaces, apostrophes or hyphens; no digits.', 'character-hint'); help.id = 'character-name-help';
         const submit = panel('Create Character', 'quill', () => {}); submit.type = 'submit';
-        form.append(label, input, help, submit); area.append(hint, form);
+        // Options and preview terms come only from the injected canon-backed store.
+        const model = store.options();
+        function selector(kind, rows) {
+          const label = element('label', kind); label.htmlFor = 'character-' + kind.toLowerCase();
+          const select = element('select'); select.id = label.htmlFor; select.name = kind.toLowerCase(); select.required = true;
+          for (const row of rows) { const option = element('option', row.label); option.value = row.id; select.append(option); }
+          return { label, select };
+        }
+        const race = selector('Race', model.races), job = selector('Class', model.classes);
+        const preview = element('table', null, 'birth-stats'); preview.setAttribute('aria-label', 'Birth stats');
+        const caption = element('caption', 'Birth stats = base + race + class. Canon defaults; no rolls or points. Nothing in the demo consumes these stats yet.');
+        preview.append(caption); const head = element('tr');
+        for (const text of ['Stat', 'Base', 'Race', 'Class', 'Birth']) { const cell = element('th', text); cell.scope = 'col'; head.append(cell); }
+        const headings = element('thead'); headings.append(head); preview.append(headings);
+        const body = element('tbody'); preview.append(body);
+        function update() {
+          body.replaceChildren(); submit.disabled = true;
+          try {
+            for (const row of store.birth(race.select.value, job.select.value)) {
+              const line = element('tr'); const name = element('th', row.label); name.scope = 'row'; line.append(name);
+              for (const value of [row.base, row.raceAdjustment, row.classAdjustment, row.total]) line.append(element('td', String(value)));
+              body.append(line);
+            }
+            feedback.textContent = ''; submit.disabled = false;
+          } catch (error) { report(error); }
+        }
+        race.select.addEventListener('change', update); job.select.addEventListener('change', update);
+        form.append(label, input, help, race.label, race.select, job.label, job.select, preview, submit); area.append(hint, form); update();
         form.addEventListener('submit', event => {
           event.preventDefault(); input.removeAttribute('aria-invalid');
           try {
             if (!ready()) throw new Error('The live demo world is unavailable. No character was created.');
-            birth(store.create(input.value));
+            birth(store.create(input.value, race.select.value, job.select.value));
           } catch (error) { input.setAttribute('aria-invalid', 'true'); report(error); input.focus(); }
         });
         input.focus();
@@ -65,7 +92,10 @@ export function createCharacterUI({ store, choices, copy, title, decoratePanel, 
             const cancel = panel('Cancel', 'back', () => refresh());
             confirmation.append(confirm, cancel); row.replaceChildren(confirmation); confirm.focus();
           });
-          row.append(choose, time, remove); area.append(row);
+          const labels = element('p', record.birthStats
+            ? 'Race: ' + record.race + ' · Class: ' + record.class + ' · Birth stats saved; no gameplay effects.'
+            : 'Legacy name-only character · no race, class or stats were assigned.', 'character-hint');
+          row.append(choose, labels, time, remove); area.append(row);
         }
       }
     } catch (error) { report(error); }

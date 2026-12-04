@@ -25,7 +25,7 @@ test('First Light: Pages mirrors pin every source byte and exact inventory', asy
   }
 });
 test('First Light: start files exist and local import map resolves real vendored files', async () => {
-  assert.deepEqual(await walk('docs/play'), ['app.js','audio.js','character-ui.js','characters.js','index.html','menu.js','scene.js','style.css','world.js'].map(p=>'docs/play/'+p).sort());
+  assert.deepEqual(await walk('docs/play'), ['app.js','audio.js','birth.js','character-ui.js','characters.js','index.html','menu.js','scene.js','style.css','world.js'].map(p=>'docs/play/'+p).sort());
   const html = await read('docs/play/index.html');
   const map = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
   assert.deepEqual(map, { imports: { three: '../vendor/three/build/three.module.js' } });

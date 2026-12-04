@@ -1835,3 +1835,56 @@ Backend tie-up execution evidence: the Node 24 assembly ran all 1,036 framework
 proofs and all 87 server proofs (73 retained plus 14 added) successfully. The
 self-removing assembly scaffold is absent from the final tree; the ordinary CI
 suite independently executes these same proofs on the documentation commit.
+
+
+## First Light: canon-authored character birth labels and open additive tables
+
+The first example project now teaches a small race/class/stat creation form.
+Every list, label and number comes from the public SQL pulled on this page load:
+birth-stat rows carry label/base; birth-race and birth-class rows carry label and
+an adjustments object keyed by stat ID. Edit canon/schema.sql and its byte-pinned
+docs/runtime/canon/schema.sql mirror in the SAME commit. No JavaScript choice
+list is a second source of truth. Rename display labels, add rows, remove rows,
+and fill every current stat's adjustment cell to author a different game.
+Extra cells for removed stats are ignored; missing required cells, empty lists,
+malformed numbers or unsafe sums fail honestly without creating a character.
+
+Default table columns: strength, intelligence, wisdom, endurance, agility, vitality.
+Base:     10, 10, 10, 10, 10, 10.
+Human:     0,  0,  0,  0,  0,  0.
+Orc:       3, -2, -1,  2,  0,  0.
+Elf:       0,  2,  0, -1,  2, -1.
+Dwarf:     1,  0,  0,  2, -1,  2.
+Warrior:   2,  0,  0,  2,  0,  1.
+Hunter:    0,  0,  2,  1,  2,  0.
+Rogue:     0,  1,  1,  0,  3,  0.
+Mage:     -1,  3,  2,  0,  0,  0.
+Birth stat = base + race adjustment + class adjustment, shown term by term.
+These are canon defaults at birth: no rolling and no point spending. Native
+labelled race/class selects update the open arithmetic preview; native name input,
+Enter submission, Tab focus, Back and explicit removal retain their semantics.
+Choices are sorted by canon ID; the initial native selection is the first authored
+option, not a hardcoded race or class. No name, cap or uniqueness law changed.
+
+The storage namespace remains the-rpg-foundation:solo-characters:v1 so existing
+browser data is found. The JSON envelope is now version 2 on the next successful
+create/remove write: {version:2,characters:[{id,name,createdAt,race,class,birthStats}]}.
+For example race is an authored ID, class is an authored ID, and birthStats is a
+plain map such as {strength:15,...}, not a framework authority or saved progress.
+Version 1 name-only records are read compatibly, without writing on read, and are
+retained unchanged inside a mixed version 2 envelope. The list marks these as
+legacy names with no assigned race/class/stats: no retrospective defaults are
+invented. They can still be selected and removed. New birth records snapshot the
+then-current values; later canon changes/removals do not rewrite historical births.
+No account, cross-device sync, file export or browser-storage security is implied.
+
+Creation says: Save a character name, race, class and birth stats in this browser
+only, then birth a fresh traveler. No gameplay or progress is saved.
+The preview explicitly says: Nothing in the demo consumes these stats yet.
+Race and class are labels at birth only. Selection still births a fresh demo world;
+the actual LocalHost/event/authority renderer contract is unchanged. The record is
+detached immutable birth context, not a new src/ system. No gameplay consumes stats.
+The small headless birth.js lesson owns reading and addition; characters.js owns
+portable validation/storage; character-ui.js remains the native-DOM adapter.
+Public canon still pulls each load, private server data never crosses to the
+client, audio remains gesture-gated and all ornament/assets remain local.
