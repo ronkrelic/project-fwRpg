@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { CANON_FILES } from '../src/storage/canon-files.js';
+import { createWorld, frameDelta } from '../docs/play/world.js';
 const root = new URL('../', import.meta.url);
 test('First Light: every page load pulls live public SQL through the unchanged production loader', async () => {
   const read = p => readFile(new URL(p, root), 'utf8');
@@ -21,4 +22,17 @@ test('First Light: every page load pulls live public SQL through the unchanged p
     const text = await read('docs/play/' + name);
     assert.doesNotMatch(text, /serviceWorker|caches\.open|localStorage|sessionStorage|indexedDB|INSERT INTO|CREATE TABLE|server\/data/);
   }
+});
+
+test('First Light: fractional animation samples become bounded whole LocalHost ticks', () => {
+  const world = createWorld(); let previous;
+  for (const now of [0.1, 16.7667, 33.4334, 50.1, 9000.5, 8999.9]) {
+    const delta = frameDelta(now, previous);
+    assert.ok(Number.isSafeInteger(delta)); assert.ok(delta >= 0 && delta <= 100);
+    assert.doesNotThrow(() => world.host.tick(delta)); previous = now;
+  }
+  assert.equal(frameDelta(100, undefined), 0);
+  assert.equal(frameDelta(16.7667, 0.1), 16);
+  assert.equal(frameDelta(9000.5, 50.1), 100);
+  assert.equal(frameDelta(1, 2), 0);
 });
