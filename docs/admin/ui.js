@@ -1,16 +1,16 @@
 /**
  * Thin DOM lesson for the local maker's desk. Reuses the existing login/API
  * closure through a narrow hook; no second credentials or session mechanism.
- * All canon text enters through textContent. Only same-origin reads occur here;
- * input edits and draft review are memory-only and never issue mutation requests.
+ * All canon text enters through textContent. Input edits remain memory-only; explicit approval uses the connected trusted
+ * local server. The panel never commits or pushes.
  * @module admin-ui/ui
  */
-import {TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme} from './model.js';
+import {TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme, createApproval} from './model.js';
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,run,cls)=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',run);return b;};
 const panel=$('panel'), original=[...panel.children], book=createDraftBook();
-let snapshot=null, api=null, epoch=0, active='desk';
+let snapshot=null, api=null, approval=null, heartbeat=null, epoch=0, active='desk';
 const themeButton=button('Switch to light theme',()=>toggleTheme(),'theme-toggle');
 let storage;try{storage=globalThis.localStorage;}catch{}
 const toggleTheme=createTheme(document.documentElement,storage,themeButton);
@@ -89,7 +89,7 @@ function rowCard(row,preview) {
 /** Explicit old/new table, including row identity, never a generic success toast. */
 function renderReview() {
  const screen=screens.get('review');screen.replaceChildren(el('div','DRAFT & APPROVAL','eyebrow'),el('h2','Review before the world changes.'));
- screen.append(el('p','Draft previews are held in this tab only. Reloading, logging out or reloading canon discards them. Approval writing is not wired yet. No canon or mirror bytes can change in this build.','boundary'));
+ screen.append(el('p','Draft previews are held in this tab only. Reloading, logging out or reloading canon discards them. Approval requires a connected trusted server (local development). It writes local SQL and mirrors, never commits or pushes.','boundary'));
  const drafts=book.list();reviewButton.textContent='Review drafts ('+drafts.length+')';
  if(!drafts.length)screen.append(el('p','No draft previews yet. Change a field, then choose “Draft this change”.','empty-state'));
  for(const row of drafts){const card=el('article',undefined,'canon-card');card.append(el('h3',row.data.label??row.id),el('code',row.kind+' / '+row.id));
@@ -97,22 +97,29 @@ function renderReview() {
   const before=leaves(row.data),after=leaves(row.proposed);
   before.forEach((leaf,i)=>{if(JSON.stringify(leaf.value)===JSON.stringify(after[i].value))return;const line=el('tr');for(const text of [label(leaf.path,row.kind),JSON.stringify(leaf.value),JSON.stringify(after[i].value)])line.append(el('td',text));body.append(line);});table.append(body);const scroll=el('div',undefined,'table-scroll');scroll.append(table);card.append(scroll);screen.append(card);
  }
- const actions=el('div',undefined,'review-actions');const approve=button('Approve & write canon — not wired yet',()=>{});approve.disabled=true;
+ const actions=el('div',undefined,'review-actions');const approve=button('Approve & write canon',async()=>{
+  const current=epoch,connection=approval;try{
+   const result=await connection.submit(book.list());if(current!==epoch)return;
+   book.clear();await load();if(current+1===epoch)say(result.message+' Files: '+result.files.join(', '));
+  }catch(error){if(current===epoch){say(error.message+' If the connection was interrupted during approval, inspect the working-tree diff before retrying.');renderReview();}}
+ });
+ const gate=approval?.status(drafts)??{enabled:false,reason:'Approval requires a connected trusted server (local development).'};
+ approve.disabled=!gate.enabled;approve.title=gate.reason;screen.append(el('p',gate.reason,'boundary'));
  actions.append(button('Discard all draft previews',()=>{book.clear();renderAll();say('Draft previews discarded. Canon was not changed.');}),approve);screen.append(actions);
- screen.append(el('p','Planned approval: one explicit batch writes literal canon/*.sql and identical docs/runtime/canon mirrors together in the local working tree. Review the diff in GitHub Desktop, then commit. This build does not implement that writer.','subtle'));
+ screen.append(el('p','Approval: one explicit batch writes literal canon/*.sql and identical docs/runtime/canon mirrors together in the local working tree. Review the diff in GitHub Desktop, then commit. The server revalidates all changed rows before writing. Restart the server to read the new canon.','subtle'));
 }
 function renderAll() {
  for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
   if(tab.id==='accounts'){screen.append(badge('LIVE ACCOUNT OPERATIONS'),accountContents);continue;}
   if(tab.id==='desk'){
    screen.append(el('p','This is the interface leg. Walk the rooms; try the dials; review an honest draft. SQL approval writing waits for the next wiring leg.','boundary'));
-   const cards=el('div',undefined,'desk-grid');for(const [title,text] of [['01 / Read','Every canon read reloads the repository’s literal SQL. No invented example values.'],['02 / Draft','Character and appearance dials make in-memory previews only. Nothing auto-applies.'],['03 / Review','See the exact row, old value and proposed value. Approval writing is visibly unavailable.'],['04 / Own','Committed SQL remains the truth. Private server data never becomes public canon.']]){const c=el('article',undefined,'canon-card');c.append(el('h3',title),el('p',text));cards.append(c);}screen.append(cards);
+   const cards=el('div',undefined,'desk-grid');for(const [title,text] of [['01 / Read','Every canon read reloads the repository’s literal SQL. No invented example values.'],['02 / Draft','Character and appearance dials make in-memory previews only. Nothing auto-applies.'],['03 / Review','See the exact row, old value and proposed value. Explicit approval needs a connected trusted development server.'],['04 / Own','Committed SQL remains the truth. Private server data never becomes public canon.']]){const c=el('article',undefined,'canon-card');c.append(el('h3',title),el('p',text));cards.append(c);}screen.append(cards);
    if(snapshot){screen.append(el('h3','Canon & serving mirror'));const list=el('ul');for(const f of snapshot.files)list.append(el('li',f.name+' — '+(f.mirrorMatches?'mirror matches':'MIRROR MISMATCH — inspect the working tree')));screen.append(list);}continue;
   }
   if(tab.id==='settings'){screen.append(badge('WORKING NOW'),el('p','Use the persistent theme button in the top bar. Dark is the default; light uses warm paper and bronze. The preference stays in this browser; credentials and drafts do not.'));continue;}
   if(tab.id==='systems'){screen.append(badge('READ-ONLY INVENTORY'));const list=el('ul',undefined,'inventory');for(const name of snapshot?.systems??[])list.append(el('li',name.replace('.js','')));screen.append(list,el('p','Each system keeps its current authority. Individual policy editors are not wired yet.'));continue;}
   if(tab.kind){const preview=PREVIEW_KINDS.includes(tab.kind);screen.append(badge(preview?'DRAFT PREVIEW ONLY':'READ ONLY · NOT WIRED YET'));
-   if(preview)screen.append(el('p','Real canon values below. Edit fields to rehearse a draft; approval and SQL writing are not wired yet. Adding or removing entries is not wired yet.','boundary'));
+   if(preview)screen.append(el('p','Real canon values below. Edit fields to rehearse a draft; approval writes only through the connected trusted development server. Adding or removing entries is not wired yet.','boundary'));
    let rows=(snapshot?.rows??[]).filter(r=>r.kind===tab.kind||(tab.id==='factions'&&r.kind.startsWith('faction-'))||(tab.id==='talents'&&r.kind.startsWith('talent-')));
    if(!snapshot)screen.append(el('p','Canon has not loaded. Use Reload canon from disk; unavailable values are never replaced with defaults.','empty-state'));
    else if(!rows.length)screen.append(el('p','No authored rows in this area. Nothing has been invented to fill the shelf. Adding entries is not wired yet.','empty-state'));
@@ -134,6 +141,6 @@ function renderAll() {
  renderReview();select(active);
 }
 /** Reload replaces the entire snapshot; late responses after logout are ignored. */
-async function load(){if(!api)return;const current=++epoch;reloadButton.disabled=true;state.textContent='Reading literal canon…';book.clear();snapshot=null;renderAll();try{const data=await api('/admin/canon');if(current!==epoch)return;snapshot=data;state.textContent=data.rows.length+' canon rows · '+data.files.length+' SQL files';renderAll();say('Current canon loaded. Draft previews only; SQL writing is not wired yet.');}catch{if(current===epoch){state.textContent='Canon unavailable';say('Canon read failed. No defaults were invented and no files were changed.');}}finally{if(current===epoch)reloadButton.disabled=false;}}
-globalThis.canonWorkshop={open(client){api=client;document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){epoch++;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
+async function load(){if(!api)return;const current=++epoch;reloadButton.disabled=true;state.textContent='Reading literal canon…';book.clear();snapshot=null;renderAll();try{const data=await approval.check();if(current!==epoch)return;snapshot=data;state.textContent=data.rows.length+' canon rows · '+data.files.length+' SQL files';renderAll();say('Current canon loaded. Draft edits stay in memory until explicit approval; the owner remains the commit gate.');}catch{if(current===epoch){state.textContent='Canon unavailable';say('Canon read failed. No defaults were invented and no files were changed.');}}finally{if(current===epoch)reloadButton.disabled=false;}}
+globalThis.canonWorkshop={open(client){api=client;approval=createApproval(client,()=>renderReview());clearInterval(heartbeat);heartbeat=setInterval(()=>{if(approval&&!approval.status(book.list()).busy)approval.check().catch(()=>{});},5000);document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){epoch++;clearInterval(heartbeat);heartbeat=null;approval=null;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
 renderAll();
