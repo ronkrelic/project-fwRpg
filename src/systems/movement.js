@@ -126,7 +126,7 @@ export class MovementSystem {
   setPosition(identity) { return this.#reject(identity, 'Position is movement-authoritative; submit an intent'); }
   /** @returns {object} Always refused: transit can only start through validated move(). */
   setTransit(identity) { return this.#reject(identity, 'Transit is movement-authoritative; submit an intent'); }
-  /** @returns {object|null} Read-only, detached position, bound and remaining route. */
+  /** @returns {object|null} Read-only, detached position, bound, remaining route and accepted-ID history. */
   lookup(identity) {
     const r = this.#records.get(identity);
     if (!r || !this.#entities.exists(identity)) return null;
