@@ -52,3 +52,10 @@ test('scene-editor: next playtest reloads plain data without hot-mutating a runn
 test('scene-editor: admin integration keeps 26 base tabs, adds editor and confines renderer',()=>{
  const ui=read('docs/admin/ui.js'),app=read('docs/admin/scene-editor.js'),view=read('docs/admin/scene-view.js');assert.ok(ui.includes('...CORE_TABS'));assert.ok(ui.includes("id:'scenes'"));assert.ok(ui.includes('sceneEditor?.dispose()'));assert.ok(app.includes('No undo'));assert.ok(app.includes("e.key==='Escape'"));assert.ok(app.includes('No saved traveler'));assert.ok(!app.includes('.setItem('));assert.match(view,/PerspectiveCamera/);assert.doesNotMatch(read('docs/admin/scene-world.js'),/import .*three/);
 });
+
+test('scene-editor: invalid graph transitions, action fields and prototype ids refuse before saving',()=>{
+ for(const mutate of [s=>s.behaviors.follow.graph.states[0].intent.stopDistance=undefined,s=>s.behaviors.wait.graph.states[0].intent.unowned=1,s=>s.behaviors.wait.graph.states[0].transitions.push({next:'missing',conditions:[]}),s=>s.stats[0].unowned=1,s=>s.pools[0].unowned=1,s=>{const e=addEntity(s,{x:0,z:0});e.id='__proto__';}]){const s=newScene();mutate(s);assert.throws(()=>validateScene(s));}
+});
+test('scene-editor: canon-backed admin shell permits only scoped WebAssembly compilation',()=>{
+ const html=read('docs/admin/index.html');assert.ok(html.includes("'wasm-unsafe-eval'"));assert.ok(!html.includes("'unsafe-eval'"));
+});
