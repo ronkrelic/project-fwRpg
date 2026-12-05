@@ -3223,3 +3223,13 @@ appearance flows remain independent. Inspect git diff -- canon/*.sql
 files or private server/data. CI and the static deployed shell cannot prove local
 SQLite persistence or the owner's browser's loopback permissions; those local
 acceptance checks remain necessary.
+
+
+### Public SQLite fence clarification
+
+FLAGGED FOR OVERRULE: the pre-existing private-server import fence now permits
+native Node SQLite in exactly src/storage/living-canon.js, the public canon
+adapter. The private server import ban remains unconditional across src, and
+all other src files still reject native SQLite. The exception asserts the fixed
+canon/living.sqlite default and forbids private-ledger references. This is a
+public storage adapter, not a new private authority; the parity guard is unchanged.

@@ -160,7 +160,14 @@ test('server fence: every core/browser source is unable to import the private se
       if (entry.isDirectory()) walk(url);
       else if (/\.(?:js|mjs)$/.test(entry.name)) {
         const source = readFileSync(url, 'utf8');
-        assert.doesNotMatch(source, /(?:\.\.\/|\/)server\/|node:sqlite|better-sqlite3/, url.pathname);
+        // Public canon persistence is not the private ledger. Keep every private
+        // import forbidden; permit native SQLite in ONE composition-owned adapter.
+        assert.doesNotMatch(source, /(?:\.\.\/|\/)server\/|better-sqlite3/, url.pathname);
+        const publicAdapter=new URL('../../src/storage/living-canon.js',import.meta.url).href;
+        if(url.href===publicAdapter){
+          assert.match(source,/new URL\('\.\.\/\.\.\/canon\/living\.sqlite'/);
+          assert.doesNotMatch(source,/server\/data|privateDb|ledger/);
+        }else assert.doesNotMatch(source,/node:sqlite/,url.pathname);
       }
     }
   }
