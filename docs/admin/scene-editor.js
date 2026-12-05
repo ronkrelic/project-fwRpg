@@ -1,8 +1,8 @@
 /**
  * Stage-one admin maker UI. Uses the existing authenticated API closure; tokens
  * never enter storage. Explicit save only; logout discards drafts and GPU state.
- * No dressing room: appearances are assigned from existing authored recipes and
- * read-only creator figures. No creator, Night Grove or runtime files are edited.
+ * Universal dressing room edits detached recipe copies in a reusable library.
+ * Creator figures remain read-only. No creator, Night Grove or runtime files are edited.
  * @module admin/scene-editor
  */
 import { canon } from '../runtime/src/storage/default-canon.js';
@@ -11,10 +11,13 @@ import { loadTravelers } from '../play/night-grove/logic.js';
 import { newScene,copy,validateScene,addEntity,placement,editorSnapshot } from './scene-model.js';
 import { createSceneWorld } from './scene-world.js';
 import { createEditorView } from './scene-view.js';
+import { mountAppearanceEditor } from './appearance-editor.js';
+import { assignAppearance,validateRecipe } from './appearance-model.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 /** One mount per admin session; its returned disposer is called BEFORE logout. */
 export function mountSceneEditor(root,api){
  let data=newScene(),id=null,revision=0,selected=null,mode='select',dirty=false,world=null,view=null,dead=false,busy=false,elapsed=0,previous=null,frame=0;
+ let dressing=null,dressingOpen=false,previewRecipe=null;const dressingRoot=el('div');
  const keys=new Set(),records=new Map();
  const title=el('h2','Scene editor'),notice=el('p','Public canon scenes · one playable place per record. No undo in v1. Save explicitly.');notice.setAttribute('aria-live','polite');
  const tools=el('div'),fields=el('div'),inspector=el('div'),canvas=el('canvas'),readout=el('p'),name=el('input'),list=el('select'),entityList=el('select'),travelerList=el('select'),grid=el('input');
@@ -27,8 +30,8 @@ export function mountSceneEditor(root,api){
  function option(select,value,text){const o=el('option',text);o.value=value;select.append(o);}
  function changed(){dirty=true;name.value=data.name;paint();}
  function chosen(){return data.entities.find(e=>e.id===selected);}
- function paint(){if(dead)return;view?.render(world?world.snapshot():editorSnapshot(data),world?.player??null,selected,data.spawn);}
- function guard(){if(world)throw Error('Return to editing first.');if(busy)throw Error('Wait for the current request.');}
+ function paint(){if(dead)return;if(dressingOpen&&previewRecipe){view?.render({entities:[{identity:'appearance-preview',appearance:previewRecipe,position:{x:0,y:0,z:0},rotation:{x:0,y:0,z:0}}]},null,'appearance-preview',null);return;}view?.render(world?world.snapshot():editorSnapshot(data),world?.player??null,selected,data.spawn);}
+ function guard(){if(dressingOpen)throw Error('Close the dressing room first.');if(world)throw Error('Return to editing first.');if(busy)throw Error('Wait for the current request.');}
  function leave(){return !dirty||globalThis.confirm('Discard unsaved scene edits? No undo is available.');}
  function stop(){world=null;keys.clear();elapsed=0;previous=null;controls.hidden=false;inspector.hidden=false;name.disabled=false;list.disabled=false;paint();say('Editing resumed. Playtest changed no canon or traveler records.');}
  async function work(fn){guard();busy=true;try{return await fn();}finally{busy=false;}}
@@ -49,6 +52,9 @@ export function mountSceneEditor(root,api){
   for(const p of data.pools){const n=el('input');n.type='checkbox';n.checked=e.poolKeys.includes(p.key);n.onchange=()=>{try{guard();if(!n.checked&&e.behavior&&data.behaviors[e.behavior].profile.poolKey===p.key)throw Error('Assigned behavior requires this pool.');e.poolKeys=n.checked?[...e.poolKeys,p.key]:e.poolKeys.filter(k=>k!==p.key);changed();}catch(err){n.checked=!n.checked;say(err.message);}};pools.append(label(p.name+' · '+p.key,n));}inspector.append(pools);
   button('Remove selected entity',()=>{guard();data.entities=data.entities.filter(x=>x.id!==selected);selected=null;changed();inspect();},inspector);
  }
+ /** Dressing edits a detached copy; only explicit assignment changes scene data. */
+ function openDressing(){guard();const e=chosen();dressingOpen=true;dressing=mountAppearanceEditor(dressingRoot,api,{recipe:e?data.recipes[e.appearance]:{pieces:[]},preview:r=>{previewRecipe=validateRecipe(r);paint();},assign:r=>{if(dead)return;const target=chosen();if(!target)throw Error('Close and select an entity before assigning.');data=validateScene(assignAppearance(data,target.id,r));changed();inspect();},close:()=>{dressingOpen=false;dressing=null;previewRecipe=null;paint();}});}
+ button('Appearance dressing room',openDressing);
  name.value=data.name;name.maxLength=100;name.onchange=()=>{try{guard();data.name=name.value;changed();}catch(e){say(e.message);}};
  grid.type='number';grid.min='.05';grid.max='10';grid.step='.05';grid.value='.5';const snapSize=()=>{const n=Number(grid.value);if(!Number.isFinite(n)||n<.05||n>10)throw Error('Grid must be .05–10 units');return n;};
  button('New scene',()=>{guard();if(!leave())return;data=newScene();id=null;revision=0;selected=null;dirty=false;name.value=data.name;spawnFields();inspect();paint();});
@@ -72,14 +78,14 @@ export function mountSceneEditor(root,api){
  const creator=el('a','Open creator');creator.href='../play/';playControls.append(creator);
  for(const [key,text] of [['w','Forward'],['a','Left'],['s','Back'],['d','Right']]){const b=button(text,()=>{if(world)world.step(new Set([key]));},playControls);b.onpointerdown=e=>{if(!world)return;keys.add(key);b.setPointerCapture(e.pointerId);};for(const type of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(type,()=>keys.delete(key));}
  const hints=el('p','Place: click ground. Select: click figure or list. Move: drag on ground (snapped). Rotate: horizontal drag changes yaw; numeric XYZ fields use radians. Orbit tool drags camera; wheel zooms. Gold ring marks spawn. No undo.');
- root.append(title,notice,tools,fields,controls,hints,canvas,inspector,playControls,readout);
+ root.append(title,notice,tools,fields,controls,hints,canvas,dressingRoot,inspector,playControls,readout);
  spawnFields();inspect();
- try{view=createEditorView(canvas,{state:()=>({play:!!world,mode,selected,rotation:chosen()?.rotation.y??0}),select:id=>{selected=id;inspect();paint();},place:p=>{guard();selected=addEntity(data,p,snapSize()).id;changed();inspect();},move:(id,p)=>{guard();const e=data.entities.find(e=>e.id===id);if(e){const next=placement(p,snapSize());next.y=e.position.y;e.position=next;changed();inspect();}},rotate:(id,y)=>{guard();const e=data.entities.find(e=>e.id===id);if(e){e.rotation.y=y;changed();inspect();}}});paint();}catch(e){say('Viewport unavailable: '+e.message+'. Numeric authoring still works.');}
+ try{view=createEditorView(canvas,{state:()=>({play:!!world||dressingOpen,mode,selected,rotation:chosen()?.rotation.y??0}),select:id=>{selected=id;inspect();paint();},place:p=>{guard();selected=addEntity(data,p,snapSize()).id;changed();inspect();},move:(id,p)=>{guard();const e=data.entities.find(e=>e.id===id);if(e){const next=placement(p,snapSize());next.y=e.position.y;e.position=next;changed();inspect();}},rotate:(id,y)=>{guard();const e=data.entities.find(e=>e.id===id);if(e){e.rotation.y=y;changed();inspect();}}});paint();}catch(e){say('Viewport unavailable: '+e.message+'. Numeric authoring still works.');}
  const editing=e=>['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName);
  const down=e=>{if(root.hidden)return;if(e.key==='Escape'&&world){stop();return;}const k=e.key.toLowerCase();if(world&&!editing(e)&&['w','a','s','d'].includes(k)){e.preventDefault();keys.add(k);}};
  const up=e=>keys.delete(e.key.toLowerCase()),blur=()=>{keys.clear();previous=null;};
  addEventListener('keydown',down);addEventListener('keyup',up);addEventListener('blur',blur);
  function animate(now){if(dead)return;if(root.hidden||document.hidden){keys.clear();previous=null;}else if(world){if(previous!==null)elapsed+=Math.min(250,Math.max(0,now-previous));while(elapsed>=data.tick){world.step(keys);elapsed-=data.tick;}paint();const p=world.snapshot().entities.find(e=>e.identity===world.player);readout.textContent='Traveler pools: '+Object.entries(p.pools).map(([k,v])=>k+' '+v.current+' / '+v.max).join(' · ');previous=now;}frame=requestAnimationFrame(animate);}
  frame=requestAnimationFrame(animate);reload().catch(e=>say(e.message));
- return {dispose(){dead=true;world=null;keys.clear();cancelAnimationFrame(frame);view?.dispose();removeEventListener('keydown',down);removeEventListener('keyup',up);removeEventListener('blur',blur);root.replaceChildren();}};
+ return {dispose(){dead=true;dressing?.dispose();world=null;keys.clear();cancelAnimationFrame(frame);view?.dispose();removeEventListener('keydown',down);removeEventListener('keyup',up);removeEventListener('blur',blur);root.replaceChildren();}};
 }
