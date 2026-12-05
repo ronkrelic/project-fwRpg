@@ -44,7 +44,7 @@ async function body(req) {
  */
 export async function openHttpServer(server, { world, host = '127.0.0.1', port = 0,
   terminal = operatorTerminal, now = Date.now, sessionLifetimeMs = 12 * 60 * 60 * 1000,
-  maxSessions = 4096, allowedOrigins = [], workshopRoot = new URL('../', import.meta.url) } = {}) {
+  maxSessions = 4096, allowedOrigins = [], workshopRoot = new URL('../', import.meta.url), scenePath } = {}) {
   if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
   if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
   // Exact serialized origins only: no wildcards, paths, opaque null or reflection.
@@ -57,7 +57,9 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
   const origins = new Set(allowedOrigins);
   /** No Origin is a non-browser client; browser origins must be explicitly listed. */
   const permittedOrigin = req => req.headers.origin === undefined || origins.has(req.headers.origin);
-  let game;
+  let game, sceneReady;
+  // Lazy public-canon extension: existing runtime-only compositions need no editor.
+  const sceneStore = () => sceneReady ??= import('./scene-store.js').then(m => m.openSceneStore(scenePath));
   try {
   const admins = await initializeAdmin(server.ledger, terminal);
   const saved = server.ledger.readWorldSave();
@@ -148,6 +150,15 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         catch { throw fail(401, 'Invalid username or password'); }
         return reply(200, mint(account, admin ? 'admin' : 'player'));
       }
+      // Public world content only. No account, token or private ledger is read.
+      const publicScene = /^\/canon\/scenes(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
+      if (method === 'GET' && publicScene) {
+        const store = await sceneStore();
+        if (!publicScene[1]) return reply(200, { scenes: store.list() });
+        const record = store.get(publicScene[1]);
+        if (!record) throw fail(404, 'Scene not found');
+        return reply(200, record);
+      }
       // A public Pages shell is not authority: refuse workshop data outside dev.
       if (path === '/admin/canon' && !workshop) throw fail(404, 'Not found');
       const admin = path.startsWith('/admin/');
@@ -190,6 +201,31 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           if (path.endsWith('/draft')) { await validateDraft(data, workshopRoot); authorize(); return reply(200, {valid:true}); }
           return reply(200, await approveDraft(data, workshopRoot, authorize));
         } catch (error) { if (error instanceof DraftFailure) throw fail(400, error.message); throw error; }
+      }
+      const sceneRoute = /^\/admin\/scenes(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
+      if (sceneRoute) {
+        const store = await sceneStore();
+        authenticate(req, 'admin');
+        if (method === 'GET') {
+          if (!sceneRoute[1]) return reply(200, { scenes: store.list() });
+          const record = store.get(sceneRoute[1]);
+          if (!record) throw fail(404, 'Scene not found');
+          return reply(200, record);
+        }
+        if (method === 'POST' && !sceneRoute[1] || method === 'DELETE' && sceneRoute[1]) {
+          const data = await body(req);
+          authenticate(req, 'admin'); // Streamed bodies cannot prolong revoked credentials.
+          try {
+            if (method === 'DELETE') return reply(200, store.remove(sceneRoute[1], data.revision));
+            if (Object.keys(data).sort().join() !== 'id,revision,scene') throw new TypeError('Expected id, revision and scene');
+            return reply(data.id === null ? 201 : 200, store.save(data));
+          } catch (error) {
+            if (error instanceof TypeError) throw fail(400, 'Invalid scene definition');
+            if (error instanceof RangeError) throw fail(409, 'Scene changed or deleted. Reopen before saving.');
+            throw error;
+          }
+        }
+        throw fail(405, 'Scene method not allowed');
       }
       if (admin) throw fail(404, 'Not found');
       if (path === '/characters') {
@@ -270,7 +306,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           try { game.tick(0); } finally { game.stop(); }
           saveWorld();
         }
-        finally { sessions.clear(); server.close(); }
+        finally { sessions.clear(); try { (await sceneReady)?.close(); } finally { server.close(); } }
       })();
       return closed;
     }
