@@ -45,7 +45,7 @@ test('one door: default real data, explicit disposable data, strict port and ori
   const config = localOptions(optIn);
   assert.equal(config.filename, 'local-world.sqlite'); assert.equal(config.disposable, false);
   assert.equal(config.port, 8787); assert.equal(config.host, '127.0.0.1');
-  assert.deepEqual(config.allowedOrigins, ['https://ronkrelic.github.io', 'http://127.0.0.1:8787']);
+  assert.deepEqual(config.allowedOrigins, ['https://ronkrelic.github.io', 'http://127.0.0.1:8787', 'https://thefoundationsofgaming.github.io']);
   const scratch = localOptions(optIn, ['--disposable']);
   assert.equal(scratch.filename, 'workshop-dev.sqlite'); assert.equal(scratch.disposable, true);
   assert.equal(localOptions({ ...optIn, RPG_DEV_PORT: '3743' }).port, 3743);
