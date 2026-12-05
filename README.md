@@ -2353,7 +2353,887 @@ nonnegative safe whole milliseconds, matching host tick guards. There is no
 ambient timer, fixed frame rate or hidden random input. Zero-time ticks emit no
 progress; coincident waypoints resolve on the next positive elapsed tick.
 
-The
+The ordinary EventBus topics are `movement.started`,
+`movement.waypointReached`, `movement.arrived`, `movement.cancelled` and
+`movement.rejected`. Payloads are detached/frozen: successful lifecycle events
+carry identity and position; started includes transit, waypointReached includes
+ID and remaining count, arrival includes ID, cancellation includes ID/reason.
+Rejections carry identity (or null for malformed input) and reason. State commits
+before notification. Reentrant mutation refuses while notifications run; tick
+and snapshot reentry throw. A retired mover disappears immediately from reads
+and saves and its in-flight cancellation is published on the next movement tick.
+
+### Host and SaveGame composition
+
+LocalHost and ServerHost accept an **optional** `movement` service. Their existing
+FIFO, authorization and callback behavior is unchanged without it. When supplied,
+its tick runs after clock advancement and all existing hooks, preserving those
+hooks' relative order. Do not also install movement.tick as another hook.
+Authored applyWish still owns dispatch: spawn with EntityRegistry, enroll through
+movement.register, and route approved wishes through movement.move/cancel. Hosts
+do not gain a population, position ledger or permissive network dispatch. The
+composition tests spawn through real host wishes and move without any renderer.
+
+Use `withMovement(existingManifest, movement)` with SaveGame to add the movement
+entry explicitly. The existing manifest must include entities. This adapter
+returns a new manifest: movement saves after existing entries and restores
+immediately after the fresh EntityRegistry, using that staged population.
+DEFAULT_MANIFEST and all legacy exact-key saves remain unchanged unless a game
+opts in; opt-in worlds have one additional system and saved authority.
+
+Movement `snapshot()` captures policy, positions, remaining routes, speeds, bounds,
+controllers and accepted-ID history as plain data. Static
+`MovementSystem.restore(snapshot, { entities, events, clock })` validates the
+whole shape into a fresh authority without replaying movement lifecycle events.
+The SaveGame adapter takes its clock from `services.movement.clock`, for example
+`savegame.restore(saved, { ...otherServices, movement: { clock: freshClock } })`.
+It binds the restored entities, not a running population. Recompose SaveGame and
+the host around that fresh graph and its callbacks before continuing. As with
+other authorities, save only between operations at a stable clock boundary.
+Restore preserves the exact last simulated position, remaining waypoints and
+speed, rebases elapsed time to the supplied clock, and performs no offline
+catch-up. Round-trip tests continue a mid-flight restored journey to arrival.
+
+### Scope and proof boundaries
+
+This is movement authority and advancement, **not pathfinding**. Only straight-line
+and explicit waypoint travel are supported. The headless world has no terrain
+representation yet: terrain passability, collision, A*, navigation, combat, NPC
+behavior changes and save-version migration are deliberately future legs. No
+rendering, First Light/creator/admin changes or workflow changes belong here.
+With owner approval, only the changed source files' exact runtime mirrors are
+synchronized; the existing byte/inventory parity guard remains unchanged.
+
+The node:test proofs are in tests/movement.test.js and execute under the existing
+CI tests/*.test.js glob, not a separate dormant script. Raw GitHub Actions TAP is
+the execution evidence; browser editing is not local Node execution. Automated
+headless proof does not replace the owner's local walk, which is the true
+end-to-end test. These bootstrap/API/timing choices remain open to owner overrule.
+
+Census clarification after this leg: the repository contains 34 system modules.
+The unchanged default SaveGame manifest still has 25 saved authorities; opting in
+with withMovement adds the movement authority for 26 in that composed manifest.
+The two server census assertions now expect 34 modules without relaxing their
+25-default-authority or no-canon-write checks.
+
+
+## Combat leg: generic attack intents (opt-in, December 2026)
+
+This is a maker system, not a game rule set.
+
+### Authorities and compatibility
+
+- New `CombatIntentSystem` in `src/systems/combat-intents.js` owns ONLY per-attacker
+  cooldowns and accepted intent/history (the last strike is the engagement view).
+  Existing `CombatSystem` in `combat.js` remains the unchanged d20 resolver: no
+  existing production API or default save behavior is replaced.
+- Survey found the existing vitals authorities: `StatBlock` owns maxima and
+  `PoolSystem` owns current resources. They are reused WITHOUT source changes;
+  no second health/vitals authority is added. Trusted composition registers a
+  pool definition against an authored max stat and explicitly opens that pool.
+  The combat option `healthPool` selects its key (default `health`).
+- Movement's frozen `lookup(identity)` supplies position AND controller enrollment;
+  combat stores neither a second placement nor a second controller mapping.
+  Authentication is the host's responsibility: never trust a wire controller ID.
+- No HUD/presentation system was found among the 34 pre-leg system modules.
+  Hotbar is data/slot management, not a HUD. This leg adds one system module (35
+  total), not rendering. All new source is headless plain JS with no dependencies.
+
+### API and data
+
+Construct `new CombatIntentSystem({entities,movement,pools,clock,events,
+attacks?,healthPool?})` with the SAME world services used by movement and pools.
+`attacks` is a plain keyed object, for example
+`{ tap: { damage: 3, range: 2, cooldown: 750 } }`. Omitted fields use exported
+`ATTACK_DEFAULTS = {damage:1, range:1, cooldown:1000}`; an omitted catalog provides
+key `default`. Units are pool units, movement world units and milliseconds.
+Definitions are detached/frozen at construction; canon abilities are NOT read.
+
+`attack(controller, {identity,target,id,attackKey})` returns a frozen accepted
+strike or `{accepted:false,reason}`. It validates closed plain intent shape,
+known definition, existing/movement-enrolled attacker, ownership, existing target
+and both positions, unique per-attacker intent ID, cooldown, safe arithmetic,
+Euclidean 3D distance <= range, and positive attacker/target vital current.
+Missing pools reject; combat never invents HP. Damage/range accept finite values
+0..1e12; cooldown and clock require nonnegative safe integer milliseconds. Zero
+damage/range/cooldown are meaningful. No randomness or implicit attack formulas.
+
+`tick()` emits elapsed cooldown readiness once; hosts schedule it explicitly.
+An attack may land at its deadline without a prior tick. `lookup(identity)` and
+`snapshot()` return detached/frozen combat-only pictures. Accepted IDs persist
+for replay protection; rejected IDs do not consume cooldown or history.
+
+### Events and vitals
+
+Only `pools.damage(target, healthPool, amount, source)` applies damage. Its existing
+`pool.changed` / `pool.depleted` events publish first; combat observes the
+returned zero-current transition rather than writing HP. Healing remains
+`pools.heal(...)`, with existing `pool.changed` / `pool.revived` notifications.
+External depletion remains a pool event; combat's defeat notification describes
+ONLY a defeat caused by this resolver, not a global death/respawn policy.
+
+Then combat publishes `combat.accepted`, `combat.landed`, `combat.damageDealt`,
+optional `combat.cooldownStarted`, then `combat.defeated` if that strike depleted
+the target. Strike data carries `attacker,target,id,attackKey,poolKey,amount,applied,
+attackerPosition,targetPosition` (positions captured at strike time, not live
+references). `combat.cooldownReady` carries the last strike and `remaining:0`;
+started carries its duration in `remaining`. `combat.rejected` carries available
+attacker/target/id and a plain reason. Reentrant mutation is refused; recursive
+rejection events are suppressed. No existing `combat.attack` / `combat.damage`
+legacy topic payload is changed. Observers must not mutate linked authorities
+while any system commits, consistent with existing pool/ability contracts.
+
+### Save and host composition
+
+`withCombat(manifest, combat)` returns a NEW opt-in manifest. Compose movement
+with `withMovement` first and include the ordinary fresh stats/pools adapters;
+required keys are `entities,movement,pools`. Combat restores AFTER those services
+(and before encounters when present), using `services.combat.clock`; movement
+uses `services.movement.clock`. Pass the SAME new clock to both. Keep restored
+pools bound to restored StatBlocks, not old instances; swap the returned graph
+together. HP persists only in the pool save; maxima persist only in stats.
+Cooldowns save REMAINING milliseconds and rebase at load: offline time does not
+advance them. Restore is silent and rejects malformed records. Default manifests
+and old saves stay exact unless explicitly composed; no save-versioning work here.
+
+`LocalHost` and `ServerHost` accept optional `combat` just like `movement`.
+Their hooks run existing authored hooks, then movement, then combat. Authored
+`applyWish` dispatches attacks using a trusted controller. Hosts own no combat
+state, HP, or automatic attack selection. Existing behavior is unchanged when
+combat is omitted. New `tests/combat-intents.test.js` executes under the unchanged
+Node 24 standard CI glob, including real host/movement/pool round trips.
+
+### Scope and decisions open to overrule
+
+This leg implements attack resolution, range via authoritative positions,
+cooldowns, and integration with existing vitals. It does NOT implement abilities
+or canon wiring, NPC decisions, aggro, terrain/line-of-sight, respawn, loot, death
+consequences, or rendering. No First Light behavior, creator/admin UI or canon
+SQL is changed. Every changed/added src file is mirrored byte-identically in
+`docs/runtime/src` in the same commit; the parity guard stays untouched.
+
+Judgment calls for owner overrule: a parallel generic resolver rather than a
+breaking rewrite of d20 combat; movement enrollment reused for ownership; fixed
+damage/always-land valid attacks; Euclidean 3D range; self-targeting allowed (no
+implicit team/friendly-fire policy); default health pool key and data/size/time
+bounds above; full lifetime accepted-ID retention (unbounded like movement);
+last strike as history/engagement view; pool notifications before combat events;
+no global defeat relay or implicit regen/respawn. CooldownReady is tick-driven,
+so an overdue attack can replace its pending ready notification before a tick.
+These choices are explicit bootstrap conventions, not canon or variance.
+
+Proposed NEXT wiring, requiring owner approval: translate selected abilities
+shelf rows into a validated plain attack catalog in trusted composition, retaining
+stable keys, never embedding SQL/canon reads in combat. Agree on the mapping and
+cost/eligibility authority first; do not silently reuse d20 formulas or duplicate
+ability cooldowns. NPC decisions and save versioning remain later separate legs.
+CI execution proves automated contracts; the owner's local walk is the true test.
+
+
+## UI rebuild: one headless interface-state authority
+
+The UI system **owns headless interface state and renders nothing**. It is not a
+renderer, HUD, layout engine or browser widget library. Makers supply presentation
+and input adapters. No DOM reference belongs in src/.
+
+
+Import `UISystem` and `withUI` from `src/systems/ui.js`. The hotbar is its
+first section, not another independent system. Constructor options remain
+`{slotCount, ledger, learned: Map<character, LearnedSystem>, events}`.
+`ui.hotbar`, `ui.sections.hotbar` and `ui.section('hotbar')` resolve the same
+frozen capabilities. They expose `bind(character,slot,binding)`,
+`unbind(character,slot)`, `select(character,slot)`, `cycle(character)`,
+`list(character)`, `ready(character)`, `occupied(character)` and
+`free(character)`. Those same calls also work directly on `ui` for muscle
+memory. These are aliases into ONE authority, not copied section state.
+
+Free rebinding, per-character uniqueness, knowledge and watched-ledger serial
+gates, zero-based slots, wrapping selection, deeply frozen detached reads,
+publication/reentry guards and batch clear-before-notify behavior are unchanged.
+UI never casts, owns an item, invents knowledge, places an entity or changes HP.
+The ledger still issues serials; UI owns only its serial pointers. Selection is
+volatile exactly as before; unbind and departed serials clear a selected slot.
+
+### Clean save contract and composition
+
+`ui.snapshot()` produces exactly:
+
+```js
+{ sections: { hotbar: {
+  slotCount: 4,
+  characters: [{ character: 'hero', bindings: [null, null, null, null] }]
+} } }
+```
+
+`UISystem.restore(snapshot,{ledger,learned,events})` constructs fresh state,
+revalidates all pointers and resets selection without replaying interface events.
+The envelope and section records are closed; unknown sections are rejected, not
+silently dropped. There is **no old hotbar save or manifest support**, migration,
+compatibility shim or fallback. Saves have not shipped: author the clean shape once.
+
+The default SaveGame manifest replaces `hotbar: HotbarSystem` with
+`ui: UISystem` in the same save/restore position. It still has 25 authorities;
+all other relative ordering and encounters-last remain unchanged. Provide
+`services.ui: r => ({learned: new Map([['hero',r.learned]]),events})` so knowledge
+comes from restored peers; SaveGame always links the freshly restored item ledger.
+
+For custom manifests `withUI(manifest,ui)` requires `items` and `learned`
+entries and a unique `ui` entry, inserting restore before encounters when present.
+Compose it alongside `withMovement` and `withCombat`. Its `services.ui`
+factory receives the restored dictionary; supply a per-character learned Map and
+the ordinary live subscription bus. It never saves services or subscribes during
+malformed-state preflight. Like the existing adapter pattern, swap all restored
+references and rebuild host callbacks together, between complete verbs.
+
+LocalHost and ServerHost accept optional `ui` alongside movement/combat. UI has
+no tick: authored applyWish dispatches to its section verbs, host.snapshot still
+delegates to SaveGame, and no host stores interface truth. Passing UI does not
+automatically add a save entry or invent network authorization/replication rules.
+
+### Events and future interface seams (explicit choices for overrule)
+
+Keep `hotbar.bound`, `hotbar.unbound`, `hotbar.selected` and
+`hotbar.cleared` unchanged, with the same receipts and timing; item departure
+still listens to `item.removed`. No duplicate ui.* publications are introduced.
+This deliberately preserves subscribed makers' muscle memory rather than renaming
+events. The manifest key change, module removal, retained volatile selection,
+direct-call aliases and untimed host composition are explicit rebuild judgments.
+
+Future HUD, menu or dialog STATE can join as another named capability in the
+section table plus one closed plain-data snapshot/restore section. Give each its
+own explicit verbs and validation, capture it from the same UI authority, stage
+and validate all sections before attaching live listeners, and keep views detached.
+Do not add another system owning interface state or put renderers into this one.
+Only hotbar is implemented now; arbitrary plugin registration, HUD/menu features,
+layout and rendering are deliberately not promised. The fixed named envelope and
+section lookup are the extension seam, not a claim those features already exist.
+
+### Pre-edit hotbar reference census (2773519)
+
+Every tracked text path in the repository tree was read before edits. Matches:
+- `FEATURE_MATRIX.md`: lines 35
+- `README.md`: lines 371, 421, 730, 806, 2439
+- `docs/runtime/src/systems/hotbar.js`: lines 26, 36, 40, 49, 54, 59, 60, 61, 65, 73, 77, 83, 95, 121, 133, 134, 144, 145, 159, 160, 174, 216, 223, 224, 229, 231, 234, 235
+- `docs/runtime/src/systems/savegame.js`: lines 68, 98, 129, 166, 177, 245, 246, 250, 258, 260, 261
+- `src/systems/hotbar.js`: lines 26, 36, 40, 49, 54, 59, 60, 61, 65, 73, 77, 83, 95, 121, 133, 134, 144, 145, 159, 160, 174, 216, 223, 224, 229, 231, 234, 235
+- `src/systems/savegame.js`: lines 68, 98, 129, 166, 177, 245, 246, 250, 258, 260, 261
+- `tests/banking-save.test.js`: lines 38, 121, 128, 136
+- `tests/durability.test.js`: lines 38, 123, 130, 138
+- `tests/fixtures/character-world.js`: lines 34, 116, 128, 134
+- `tests/hotbar-save.test.js`: lines 4, 36, 128, 135, 143, 182, 183, 184, 191, 194, 195, 196, 198, 204, 208, 210, 211, 213, 214, 219, 221, 222, 224, 229, 230, 235, 240, 241
+- `tests/groups-save.test.js`: lines 36, 128, 135, 143, 187, 188
+- `tests/hotbar.test.js`: lines 5, 6, 19, 35, 37, 39, 49, 51, 60, 61, 78, 79, 89, 91, 92, 93, 94, 97, 99, 100, 102, 105, 106, 107, 111, 112, 115, 117, 118, 119, 120, 121, 124, 125, 134, 135, 136, 143, 151, 152, 153, 163, 164, 168, 193, 195, 201, 205, 210, 211, 212, 214, 215, 218, 219, 222, 224, 229, 230, 239, 240, 243, 252
+- `tests/mail.test.js`: lines 38, 125, 132, 140
+- `tests/savegame.test.js`: lines 38, 130, 142, 150, 542, 543, 563, 564, 584, 585, 609, 610
+- `tests/summons.test.js`: lines 38, 374, 381, 389
+- `tests/targeting.test.js`: lines 180, 265, 272, 280
+
+No matches in docs/play, docs/admin, server, hosts or QUICKSTART. No live-site
+module imports hotbar. The only production importer was SaveGame and its mirror.
+Therefore remove src/systems/hotbar.js and its mirror, replacing them with ui.js
+in the same commit: **35 system modules before and after**, no re-export shim.
+Historical README lines and FEATURE_MATRIX remain historical, not import paths;
+this appended section supersedes their hotbar module/default-manifest references.
+Existing hotbar proof files are ported to UISystem (their filenames stay useful);
+new ui.test.js proves section identity, clean envelopes, SaveGame and both hosts
+alongside real movement and combat. GitHub Actions on Node 24 is execution proof;
+the maker's local walk remains the true acceptance test.
+
+
+## NPC behavior execution: an opt-in minds companion
+
+### Survey, ownership and plain data
+
+MindSystem already owns cognition: immutable kind-keyed graphs, one first-matching
+transition per think, and saved per-identity cursors. This leg COMPOSES with it,
+not a competing state machine. TargetingSystem still owns current targets and
+game-declared sight and remains deliberately unsaved. Movement owns position and
+transit; CombatIntentSystem owns strikes/cooldowns; PoolSystem owns current HP.
+Conditions owns affliction lifetimes, factions reputation, encounters turn order,
+and dialogue conversations. None is replaced by an autonomous NPC scheduler.
+
+BehaviorSystem (src/systems/behavior.js) owns only enrollment, intent serials and
+patrol indices. It reads live authorities, calls minds.think with measured facts,
+and executes its static JSON intent through movement.move / cancel or
+combat.attack. It never assigns position, HP or cooldown. Census: **35 to 36
+system modules**. DEFAULT_MANIFEST and all existing production methods stay
+unchanged; no new service is scheduled unless opted in.
+
+Makers still registerBehavior(mindRegistry,graph). The key equals entity kind;
+there are no per-entity graph overrides. Here is a minimal authored graph (the
+state/kind names are examples, not a built-in game catalog):
+
+```js
+registerBehavior(mindRegistry, {
+  key: 'authored-kind', entry: 'watching', states: [
+    { key: 'watching', intent: { type: 'wait' }, transitions: [
+      { next: 'approaching', conditions: [{ type: 'flag', flag: 'hasTarget' }] }
+    ] },
+    { key: 'approaching', intent: { type: 'follow', stopDistance: 1 }, transitions: [
+      { next: 'escaping', conditions: [{ type: 'statAtMost', stat: 'poolFraction', value: 0.3 }] },
+      { next: 'watching', conditions: [{ type: 'flag', flag: 'hasTarget', value: false }] },
+      { next: 'striking', conditions: [{ type: 'statAtMost', stat: 'targetDistance', value: 1 }] }
+    ] },
+    { key: 'striking', intent: { type: 'attack', attackKey: 'authored-strike' }, transitions: [
+      { next: 'escaping', conditions: [{ type: 'statAtMost', stat: 'poolFraction', value: 0.3 }] },
+      { next: 'watching', conditions: [{ type: 'flag', flag: 'hasTarget', value: false }] },
+      { next: 'approaching', conditions: [{ type: 'statAtLeast', stat: 'targetDistance', value: 1.01 }] }
+    ] },
+    { key: 'escaping', intent: { type: 'retreat', distance: 4 }, transitions: [
+      { next: 'watching', conditions: [{ type: 'statAtLeast', stat: 'poolFraction', value: 0.6 }] }
+    ] }
+  ]
+});
+const minds = new MindSystem({ registry: mindRegistry, entities, events });
+const behavior = new BehaviorSystem({ minds, targeting, entities, movement,
+  combat, pools, events, profiles: {
+    'authored-kind': { radius: 10, targetKinds: ['authored-eligible-kind'], poolKey: 'authored-vital' }
+  }
+});
+// Spawn population, enroll movement and open vital pools FIRST.
+behavior.register(npcIdentity, { controller: npcController });
+// Apply game-owned visibility/hostility policy BEFORE declaring directed sight.
+targeting.declareSight(npcIdentity, targetIdentity);
+behavior.tick();
+```
+
+Import MindSystem/registerBehavior from minds.js and BehaviorSystem/withBehavior
+from behavior.js. Each profile is exactly {radius,targetKinds,poolKey}: radius
+is finite nonnegative world units; targetKinds are unique string keys. All
+eligible visible candidates in radius need the real pool opened. Missing
+services/graphs/pools fail loudly, not as invented negative world facts.
+Facts are flags.hasTarget; stats.poolCurrent, poolMaximum, poolFraction (0..1,
+zero for zero maximum); and targetDistance only with a target. The existing mind
+guards, authored order and one-transition rule apply. Facts are not saved.
+
+Only opted-in executor intents use these CLOSED shapes. Ordinary minds intents
+remain opaque JSON exactly as before:
+
+- {type:'wait'} cancels owned transit and watches without moving.
+- {type:'move',destination:{x,y,z}} travels to an authored place, never teleports.
+- {type:'follow',stopDistance} approaches the selected target.
+- {type:'retreat',distance} requests a straight route away from that target.
+- {type:'attack',attackKey} uses the authored combat attack catalog.
+- {type:'patrol',waypoints:[{x,y,z},...]} loops an authored home route in order.
+
+All points include z (zero for 2D). Movement retains speed, bound and conflict
+validation; combat retains range, damage, controller and cooldown validation.
+Refusals remain plain receipts. Target-dependent verbs without targets return a
+reason. Dead NPCs cancel transit and do not think/attack. Retired enrollments are
+omitted from saves and pruned on tick. unregister(identity) releases enrollment,
+owned transit and target, never population or the existing mind cursor.
+
+### Determinism and judgment calls open for overrule
+
+NO randomness, seeded or otherwise, no wall clock, no hidden loop. NPCs tick in
+codepoint identity order. Target selection is nearest living eligible entity in
+the inclusive radius, with codepoint identity tie-breaks. Sight must ALREADY be
+declared: proximity is not a raycast. Kind eligibility is not inferred faction
+hostility. Exact overlap retreat chooses positive x. Patrol is deterministic,
+not random wandering. Steering is reconsidered at route completion; cursor
+changes, non-null target changes/loss, wait and attack cancel owned routes via
+movement.cancel. These policies, verb/fact vocabulary and the schedule below
+are explicit composition choices, not changes to existing authorities.
+
+Reserve the NPC controller and behavior: intent-ID namespace for this executor.
+Opted-in enrollees must have one BehaviorSystem caller of minds.think. Snapshot
+and enrollment verbs reject reentry during a tick. There is no cross-authority
+transaction: chosen actions are validated AFTER minds.think commits its cursor;
+prior authority commits survive later malformed actions/service failures, like
+dialogue effects and host ticks. Fix authored data rather than blindly replaying
+failed ticks. Pool reads retain their existing lazy maximum-clamp semantics;
+the executor never implements a parallel HP ledger.
+
+### Save and host composition
+
+behavior.snapshot() is exactly {profiles,records}, each record exactly
+{identity,controller,sequence,waypoint}. The cursor stays ONLY in minds; route
+progress stays in movement, cooldown/history in combat, currents in pools and
+interface state in UI. Save BETWEEN operations. Static BehaviorSystem.restore
+constructs silently against fresh peers, validates progress/controllers and
+never replays actions/events. No migration shim or legacy support was added.
+
+withBehavior(manifest,behavior) requires entities,minds,movement,pools,combat,
+and appends the opt-in behavior key last. Compose existing withMovement,
+withCombat and withUI seams first. services.behavior is {targeting} or a factory
+(restored => ({targeting:freshTargeting})); dependencies are ALWAYS rebound to
+restored peers. UI retains its existing learned/events factory. The built-in
+minds adapter still needs its registry and ordinary subscription bus.
+
+Targeting remains UNSAVED by its standing contract. Restore REQUIRES a fresh
+empty TargetingSystem. Game composition must re-declare sight before resuming.
+With the same graph and live perception, persistent decisions, serials, patrol
+progress, routes, cooldowns and HP continue exactly. Reacquisition from an empty
+target authority does not cancel a saved in-flight route. Volatile target events
+occur again: exact persistent continuation does not promise identical transient
+target-event history. Changed visibility is new input, not a stale saved target.
+
+Both LocalHost and ServerHost accept optional behavior alongside movement,
+combat and ui. Schedule: authored hooks, movement, combat, THEN behavior. New
+routes advance NEXT tick. UI stays untimed; omitting behavior preserves the old
+schedule. Hosts remain composition roots, not gameplay state authorities:
+
+```js
+const host = new LocalHost({ events, clock, savegame, applyWish,
+  movement, combat, ui, behavior });
+host.tick(1000);
+// ServerHost also needs its ordinary validation/view/session policies.
+```
+
+### Events and exclusions
+
+Existing mind.transitioned, target.acquired/cleared, movement and combat events
+remain authoritative. New frozen plain payloads are:
+
+- behavior.started / behavior.changed: {identity,previous,state,reason}.
+- behavior.targetAcquired / behavior.targetLost: {identity,target,reason}.
+- behavior.decided: {identity,state,action,...authorityReceipt}.
+
+Started means first chosen cursor, not population birth; self-edges do not emit
+changed. Waiting, missing-target and cooldown receipts give plain reasons. No
+event history is saved in the companion.
+
+Out of scope: pathfinding, terrain, collision, navigation meshes, raycasts,
+stealth, faction hostility, encounter scheduling, new damage formulas, DOM or
+rendering, game content catalogs and random behavior. Existing Node 24 CI runs
+tests/behavior.test.js: real movement.lookup progress, combat-to-pool damage,
+authored flee, deterministic replay, mid-behavior SaveGame continuation and both
+hosts alongside real movement/combat/UI. The owner's local walk remains the
+true acceptance test.
+
+## SaveGame versioning — maker futures, not framework legacy compatibility
+
+SaveGame now writes exactly "{ version: 1, authorities: { key: snapshot } }"
+(the quotes here are prose, not part of the saved object). Previously it wrote
+the bare authority map. The 25 default authority snapshots and their nested
+formats are unchanged; metadata lives outside their namespace. No new system
+is added: the census stays 36. DEFAULT_MANIFEST, hosts and the opt-in movement,
+combat, UI and behavior adapters retain their ordering and dependency contracts.
+
+Restore accepts only the configured positive safe-integer version, or an older
+version with an explicitly declared complete migration route. Missing, invalid,
+unknown and newer versions throw plain errors before any adapter preflight or
+apply. The envelope is closed: only version and authorities are allowed. After
+migration, current manifest keys and existing authority validators still apply.
+The return value remains the ordinary key-to-restored-instance map. Existing
+savegame.saved and savegame.restored events and payloads are unchanged; there
+is no new rejection event. Catch the thrown error for its reason.
+
+### Explicit maker seam (judgment calls available for overrule)
+
+Constructor options are version (default 1) and migrations (default []). Each
+step is exactly { from, to, migrate }; steps must be ordered, contiguous and
+adjacent (to = from + 1), ending at the configured version. A route may start
+later than 1: earlier versions then refuse. No routing, guessing, downgrading,
+branch merging, automatic stamping of old inputs or migration on save occurs.
+The coordinator stamps new saves with its configured version.
+
+Example using a maker's own small custom manifest (not framework game content):
+
+```js
+const savegame = new SaveGame({
+  events,
+  manifest: makerManifest, // current shape: counter authority expects { value }
+  version: 2,
+  migrations: [{
+    from: 1, to: 2,
+    migrate(authorities) {
+      // Maker-owned old field becomes the current field before validation.
+      return { counter: { value: authorities.counter.oldValue } };
+    }
+  }]
+});
+const restored = savegame.restore({
+  version: 1, authorities: { counter: { oldValue: 4 } }
+}, makerServices);
+// restored.counter is the current instance returned by makerManifest's adapter.
+```
+
+IMPORTANT JUDGMENT CALL: declarations and snapshots are plain data, but migrate
+is synchronous maker-authored JavaScript, not a serialized formula or a built-in
+migration language. Arbitrary schema evolution needs maker policy; this seam
+passes only detached authority data, never live systems or services. Each step
+must return a plain JSON authority record. In-place editing of that detached
+input is allowed if it is returned. Async/Promise, accessor, cyclic, lossy and
+non-data results fail loudly with the failing from/to step and an error cause.
+The original input is never rewritten; each intermediate result is detached
+before the next callback. Declaration arrays/records are copied at construction.
+Callbacks themselves are trusted maker code: external side effects cannot be
+sandboxed or rolled back, so they MUST NOT capture/mutate live authorities.
+
+These choices (two-field envelope, configurable maker version, adjacent ordered
+steps, synchronous code callbacks, throwing instead of new events) are explicit
+and available for owner overrule. There are NO framework-internal migrations,
+no compatibility shims for our unshipped past, no missing-version fallback and
+no silent or partial best-effort loading. Existing custom in-place adapter
+apply-failure limits still apply after all validation, as documented above.
+
+The unchanged Node 24 CI glob executes the added save-versioning proofs in
+tests/savegame.test.js and tests/behavior.test.js, including bad routes/results,
+input detachment, rejection before apply, all default authorities and real
+mid-transit/mid-behavior/cooldown continuation across movement/combat/UI/minds.
+The owner's local walk remains the true acceptance test.
+
+
+## Rendering leg — SceneSystem and Night Grove
+
+The opt-in render-description authority is [SceneSystem](src/systems/scene.js).
+The census is now **37 systems**, still **25 DEFAULT_MANIFEST saved authorities**.
+The server census assertions are updated; the parity guard and default manifest
+are unchanged. Every changed source file has an identical runtime mirror.
+
+### Ownership and recipe vocabulary
+
+SceneSystem owns only appearance enrollment, primitive recipes, draw order and
+pool-key presentation bindings. Entities owns population, MovementSystem owns
+all world positions/routes, PoolSystem owns currents (StatBlock owns maxima),
+CombatIntentSystem owns cooldowns, MindSystem owns decision cursors and
+BehaviorSystem owns execution enrollment/serial progress. Scene never writes to
+those peers. PoolSystem.read retains its existing lazy maximum reconciliation
+semantics; rendering does not invent a second pool authority.
+
+An appearance is finite plain JSON with a `pieces` array. Each piece has exactly
+`{id, geometry, args, position, color, scale, rotation}`; the three vectors are
+three-number arrays, args is a finite-number array and IDs are unique within the
+recipe. Piece positions are LOCAL shape offsets, not entity world positions.
+Geometry names remain renderer vocabulary, not headless constructors. Creator
+`composeFigure` output is accepted intact, including hair, colors and the actual
+saved sex/form proportions. Unsupported geometry is an explicit renderer error.
+
+### Pull, composition and optional static saves
+
+```js
+const scene = new SceneSystem({ entities, movement, pools, combat, minds, behavior });
+scene.register(identity, { appearance: recipe, drawOrder: 1, poolKeys: ['vital'] });
+scene.setAppearance(identity, replacementRecipe); // never repositions an entity
+const frame = scene.pull();                     // detached deeply frozen JSON
+scene.unregister(identity);                    // never retires population
+```
+
+`pull()` returns `{entities:[...]}` ordered by drawOrder then identity. Each row
+contains appearance plus fresh position/transit, selected pools with fractions,
+combat lookup, behavior enrollment and mind cursor. Missing optional services
+produce null/empty presentation fields; retired entities are omitted from both
+pulls and static saves. Call at an idle simulation boundary. LocalHost and
+ServerHost accept optional `scene` and expose `sceneSnapshot()`; scene has NO tick.
+The existing order stays movement → combat → behavior, then the caller pulls.
+No scene event stream or frame cache duplicates committed authority state.
+
+`snapshot()` and static `SceneSystem.restore(state, services)` round-trip ONLY
+appearance enrollment/order/pool bindings, not a rendered live frame. Optional
+`withScene(manifest, scene)` appends a SaveGame adapter after entities. Inject
+`services.scene(restored)` to bind any desired restored movement/pool/combat/mind/
+behavior peers; the scene adapter does not save them for the maker. Scene is
+intentionally NOT in DEFAULT_MANIFEST: most makers re-derive looks from content.
+
+### The playable lesson
+
+Open [Night Grove](docs/play/night-grove/index.html), a new independent corner,
+not a replacement for First Light. It reads the actual creator records at
+`the-rpg-foundation:solo-characters:v1` through the existing validation seam;
+no saved character is changed. With no traveler it links back to the creator,
+never supplies a stand-in. A native picker handles multiple saved travelers.
+Enter grove starts the encounter; WASD or the native walk controls issue real
+movement wishes on WORLD axes. The keeper has an authored plain-data behavior
+graph, explicitly declared sight, real approach routes and combat strikes.
+The numeric readout AND meter show the real vital pool falling; depleted targets
+are no longer eligible, so attacks stop. Restart builds a fresh unsaved encounter
+with the selected birth record. No gameplay progress is persisted here.
+
+The independent three.js adapter lives ONLY under docs/play and uses the pinned
+vendor already supplied. Drag/scroll and labeled buttons orbit/zoom. ALL camera
+state belongs to that renderer; no game code assumes its orientation. Deliberately
+absent: picking, raycasts, click-to-move, terrain, collision, pathfinding, animation
+rigging, shadow health, invented stats or a production game world in src/.
+
+Maker edit points: `docs/play/night-grove/data.js` contains spawn data, appearance
+recipes, scenery, lighting, behavior graph, perception profiles and attack tuning.
+The generic composition reads that data; changing the authored data changes this
+lesson without modifying framework code. The HUD uses its configured vital key.
+
+Judgment calls, open to overrule: pull-only/no scene events; optional static
+appearance adapter outside DEFAULT_MANIFEST; untimed host scene seam; stable draw
+ordering; omission of retired enrollment on save; meter plus numeric pool readout;
+explicit Enter before time starts; native saved-traveler picker; world-axis WASD
+with normalized diagonals; fresh-world restart, not persisted respawn. Runtime
+census rises 36 → 37; default saved authorities remain 25. First Light, creator,
+admin, canon SQL, workflows and docs/vendor are untouched by this leg.
+
+Rendering-leg implementation addendum: primitive args preserve finite numbers
+and boolean geometry flags (the creator's cylinder recipe uses openEnded:false);
+only position/scale/rotation are strict three-number vectors. The owner approved
+narrow inventory/scanning updates in tests/first-light.test.js and
+tests/first-light-canon.test.js for the isolated lesson and its single read-only
+character-storage capability. The byte-parity guard test itself is unchanged,
+as are all First Light and creator assets/behavior.
+
+
+## Stage 1: admin scene editor (December 4, 2026)
+
+The maker's desk retains all 26 existing areas and appends **Scene editor**.
+The editor assigns existing recipes; it is not the Stage 2 appearance dressing room.
+There are no new framework authorities, src changes, dependencies or vendor edits:
+the census remains **37**. The renderer fence now explicitly sanctions docs/admin
+as well as docs/play; src, server and runtime mirrors remain renderer-free.
+
+### Storage and API
+
+Survey: the seed canon loader creates a read-only, in-memory SQL.js database from
+literal canon/*.sql; it exposes no writable handle. Scene world content therefore
+uses a fenced public-canon extension, **canon/scenes.sqlite**, with only the
+**editor_scene** table. It is not a private account/world-save database, and is
+not a new seed SQL file. SQLite files are already ignored by Git: back this file
+up separately and deploy it alongside the server. No seed SQL is rewritten.
+Public scene payloads contain only id, revision and authored scene definitions,
+never account/credential/private-world records. Existing seed-canon loading is
+unchanged: browser clients fetch on load and the server reads at startup.
+
+- GET /canon/scenes — public, current scene records.
+- GET /canon/scenes/:id — public, current playable-place definition.
+- GET /admin/scenes and /admin/scenes/:id — same content, admin authenticated.
+- POST /admin/scenes — admin bearer required; {id:null,revision:0,scene} creates;
+  {id,revision,scene} updates/renames. Returns the complete record.
+- DELETE /admin/scenes/:id — admin bearer required, JSON {revision}.
+
+Player credentials cannot perform admin CRUD. Origin checks remain exact and
+sessions are rechecked after asynchronous body reads. Revision compare-and-swap
+refuses stale saves/deletes with 409; reopen before editing again. Invalid data
+returns 400. The scene store has no SQL/table/path capability from HTTP input.
+Public GETs and editor opens read current storage rather than a startup snapshot.
+
+### Judgment calls, all available for overrule
+
+- One scene is one playable place: entities, existing recipe references, stat/pool
+  definitions, behavior graphs/profiles, spawn and timing. It generalizes the
+  Night Grove data pattern into an entity array; it is not a game.
+- Because seed canon is immutable, its persistent scene table is housed in the
+  separate public extension described above, not the private ledger or seed SQL.
+- Existing running worlds are **not hot-reloaded**. The next open/playtest reads
+  current scene data; an active playtest holds detached data until restarted.
+  This editor does not replace the online server's existing world composition.
+- Half-unit ground snapping by default, adjustable .05–10 units. Ground-plane
+  click placement; select by figure or list; drag moves X/Z; horizontal rotate
+  drag changes yaw; numeric XYZ position and rotation fields are authoritative
+  authoring inputs. Angles are radians. Camera state belongs only to the view.
+- No undo in v1; explicit save, unsaved-discard and delete confirmations. Drafts
+  are session-memory only and are discarded on logout/reload.
+- V1 bounds: 64 entities and 14,000 JSON characters per scene, inside the existing
+  bounded HTTP body. Authored recipe shelves can be hand-edited as plain data;
+  the UI assigns them rather than exposing primitive dressing controls.
+- Behavior shelf uses existing wait/move/follow/retreat/attack/patrol semantics.
+  Profiles and pool wiring remain authored plain data; no new behavior or pool
+  maximum semantics are introduced. Stats own maxima, pools own currents.
+- Playtest is fresh/local/nonpersistent, with explicitly authored sight eligibility
+  rather than inferred GPU visibility. It never writes saved travelers or progress.
+
+### Local acceptance (Node 24.x)
+
+1. Update the working tree to main. From the repository root, run:
+   NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+   (PowerShell: set $env:NODE_ENV='development'; $env:RPG_DEV_ADMIN='1'; then
+   node server/local-admin.js.) No npm install or Codespaces is needed.
+2. Open https://thefoundationsofgaming.github.io/the-rpg-foundation/admin/ .
+   The existing local runner supplies the API, not a static /admin HTTP server.
+   Enter http://127.0.0.1:8787 as the API origin and sign in with the guarded
+   temporary development account tAdmin / admin. An existing founder is never
+   overwritten; use that account if this local DB already has one.
+3. Choose **Scene editor**. New scene; name it; use Place and click ground, or
+   Place at origin. Select, move, rotate, assign an existing appearance, a behavior
+   profile and pools; set spawn; Save. Reopen and verify numeric values persist.
+4. In the creator at the same Pages origin, save a traveler if none exists.
+   Return to the editor, reload/sign in, select that traveler and Playtest.
+   WASD or native direction buttons move through LocalHost/MovementSystem;
+   orbit/zoom and pool readout remain presentation. Escape/Return resumes editing.
+5. Save/rename, reopen, delete, restart the local server and confirm persistence
+   and deletion. Confirm other 26 tabs still work; log out to discard drafts.
+   Back up canon/scenes.sqlite, not private server/data, to transfer scene content.
+
+The browser build environment cannot launch this local Node server. CI proves
+portable logic, native SQLite fencing, real loopback CRUD and save→storage→player
+round trips; deployed Pages can prove static loading only. Local GPU interaction
+and the complete Pages-to-loopback operator flow remain the true acceptance test.
+
+## Scene editor Stage 2 — universal dressing room
+
+The Scene editor's **Appearance dressing room** edits detached figure recipes for
+any placed entity, not a character/form subtype. Select an entity and open the
+panel to copy its appearance, including an assigned creator figure, or open it
+without a selection to author a new library look. Creator records are read-only.
+
+Piece controls add/remove/reorder the existing box, sphere, cylinder, cone and
+torus vocabulary; edit primitive arguments (JSON arrays, including boolean flags),
+position, rotation in radians, scale, hex/native color and colors already used in
+the recipe. Valid edits immediately preview in the existing night-lit viewport.
+The renderer still owns the camera. Invalid edits refuse without poisoning data.
+Save explicitly, assign explicitly, close the dressing room, then save the scene.
+Open a library record to update/rename it, or choose **Edit as new copy** first.
+A stale write/delete returns 409: reopen the current record before retrying.
+
+### Public-canon library and API
+
+Judgment call: use the existing fenced public-canon house, canon/scenes.sqlite,
+with an editor_appearance table alongside editor_scene. Seed SQL and the private
+server database are not appearance write targets. No new dependencies, systems,
+src/ changes or runtime mirror changes are required.
+
+- GET /canon/appearances — public {appearances:[{id,revision,name,recipe}]}.
+- GET /canon/appearances/:id — public current record, or 404.
+- GET /admin/appearances and /admin/appearances/:id — authenticated admin reads.
+- POST /admin/appearances — admin {id:null,revision:0,name,recipe} creates (201);
+  {id,revision,name,recipe} updates/renames atomically (200).
+- DELETE /admin/appearances/:id — admin {revision}; stale revision returns 409.
+
+Origin policy, bounded JSON, admin sessions and post-body authorization checks
+are the same as scene CRUD. Invalid records return 400. Player credentials cannot
+mutate the library. Public reads intentionally expose authored looks, never
+private accounts, creator storage or credentials.
+
+Judgment call: library identity is provenance **outside** the recipe envelope.
+Scenes keep their existing inline recipes and optional libraryRefs mapping each
+recipe slot to {id,revision}. Assignment pins a detached snapshot; library edits
+and deletion never silently alter/break placed scenes or running playtests. New
+pins must match the library revision and recipe; unchanged saved pins survive
+library deletion. To adopt a new library revision, open it and assign again.
+This deliberately favors reproducible scenes over automatic linked-look updates.
+Legacy inline scene recipes remain supported. Recipes retain exactly
+{pieces:[{id,geometry,args,position,color,scale,rotation}]} and render through the
+existing scene/figure primitive path. Limits remain bounded: 200 pieces, 12,000
+recipe characters, and the existing 14,000-character scene envelope.
+
+### Local acceptance (API server required)
+
+No local server is launched by browser-only delivery. Actions executes the real
+SQLite/HTTP and editor-to-playtest tests; Pages can prove shell/module/CSP loading,
+not an authenticated connection to an owner's loopback server.
+
+1. With Node 24.x, from the repository root run:
+   NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+2. Open https://thefoundationsofgaming.github.io/the-rpg-foundation/admin/ and set
+   Server API origin to http://127.0.0.1:8787. Use the local development tAdmin
+   credentials described in the local-admin section. Never use these in production.
+3. Open Scene editor, create/open a scene, place/select an entity, and open
+   Appearance dressing room. Add several primitives; change geometry, arguments,
+   boolean flags, color, XYZ position/rotation/scale; reorder and remove pieces.
+   Orbit/zoom and confirm every valid edit updates the night-lit preview.
+4. Name and save the look. Assign the saved appearance to the selected entity,
+   close the panel and save the scene. Reopen it; assign the same library look to
+   another entity or scene. Rename/update it, try Edit as new copy, and confirm
+   existing pinned scenes are stable until explicitly reassigned.
+5. Select a saved creator traveler (create one via the unmodified creator if
+   needed), Playtest current draft, and see the authored pieces rendered. Return
+   to editing; creator records and private progress must remain unchanged.
+6. In a second admin session save an older revision and confirm 409. Verify a
+   player session cannot write, and delete a library look: saved scenes still play.
+
+Judgment call: one admin-skinned panel with numeric fields, typed JSON arguments,
+native/hex colors and an existing-color palette; no new renderer or form rules.
+
+
+## Writable canon leg — December 4, 2026
+
+### FLAGGED FIRST FOR OVERRULE: GENESIS ONLY
+
+The nine hand-written canon/*.sql files and their public mirrors are immutable
+historical genesis. They seed a living public database once; after its committed
+initialization marker exists, the living database is truth and genesis is not
+read again for seeding. Layered SQL overrides were considered and not selected.
+No SQL-writing workshop remains: its old write entry points fail closed, and
+its HTTP draft/approve routes return 410 to authenticated development admins.
+Old per-area forms remain previews; use the new **Canon** tab for writes.
+
+### Explicit judgment calls (each open to owner overrule)
+
+* **Location:** canon/living.sqlite, separate from canon/scenes.sqlite. This
+  isolates the generic definition lifecycle from the established scene/appearance
+  schema and its backups. Both are PUBLIC canon, never private server/data.
+  Back up both public SQLite files independently, with the server stopped (or
+  SQLite-consistent backup tooling); retain their initialization metadata. Never
+  overwrite a living file merely to refresh genesis. Deleting that file is an
+  explicit reset to genesis, not a migration or ordinary edit.
+* **Identities:** genesis rows may change data, never identity, and cannot be
+  deleted. Owner-created identities require revision-pinned explicit deletion
+  confirmation; existing saves may reference them. There is no rename endpoint.
+* **Propagation:** reads remain frozen get/has/ids/kinds snapshots. A running
+  server/world does not hot-reload. Restart the server to adopt edited canon;
+  clients pull a fresh public snapshot on their next load.
+* **Browser story:** static GitHub Pages has no writable server. The loader
+  first requests same-origin /canon/definitions. Only an unconfigured static
+  host's 404 falls back to immutable SQL. To use the local living API from an
+  unchanged creator/play page, add ?canonOrigin=http://127.0.0.1:8787 to its URL.
+  That explicit API must be available and permit the Pages origin; failures never
+  silently substitute genesis. The parameter is a public API origin, not a token.
+  Mixed-content/local-network browser permissions remain host/browser concerns.
+* **UI:** the 28th tab is a generic raw JSON object editor for v1, not game-specific
+  forms. Existing identities lock kind/id; genesis provenance and revision are
+  visible. Validation is finite plain JSON object validation, not per-kind game
+  semantic validation: admins can author data a particular consumer rejects.
+* **Legacy workshop:** seed-writing functions are retired, while read-only
+  genesis inspection and safe draft-preview validation remain for older tabs.
+
+### API surface and fences
+
+Public GET /canon/definitions returns {kinds,rows}; append /:kind to list one
+kind, or /:kind/:id to read a row. Encode each identity as a URL component.
+Rows are {kind,id,data,revision,genesis}; no private ledger fields are joined.
+
+Admin GET uses the same paths under /admin/canon/definitions and the same admin
+bearer/session/origin checks as scenes and appearances. POST the collection with
+exactly {kind,id,data,revision}: revision 0 creates (201), a current positive
+revision changes data only (200). Duplicate/stale identities return 409. DELETE
+/:kind/:id requires exactly {revision,confirm:true}; protected genesis or invalid
+data/envelopes return 400, stale revisions 409. Bodies retain the existing size
+bound and JSON media-type rule. Sessions are rechecked after async reads/bodies,
+player credentials cannot write, and CORS grants no cookie credentials.
+
+No gameplay SQL or database handle escapes the frozen read facade. The Node
+adapter uses a fixed composition-owned public path, bound parameters, a first-run
+transaction and an initialization marker. Genesis files and private databases
+are never write targets. All changed src files have same-commit runtime mirrors;
+there are no new systems, dependencies, workflows or vendor changes. Census:37.
+
+### Proof and local acceptance
+
+The prior baseline is 1,262 framework + 125 server = 1,387 tests. New node:test
+proofs cover first-run genesis, subsequent living truth, unchanged SQL trees,
+generic CRUD, revision conflicts, validation, public reads, admin/player/origin
+fences, session expiry/rechecks, detached snapshots, browser fallback policy and
+API-to-reopen persistence. The delivery report records actual CI totals and links,
+not an assumed count. Seed-content assertions load fresh genesis, separately
+from writable-mechanism tests. No shell or local server was launched remotely.
+
+On Node 24.x, from the repository root:
+
+    NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+
+Open https://thefoundationsofgaming.github.io/the-rpg-foundation/admin/ and enter
+API origin http://127.0.0.1:8787; sign in as tAdmin using the existing development
+fixture. Open **Canon**. A fresh store has29 rows. Choose a birth-stat row, edit
+its base (or edit the character-slot value), save, reload the page and reopen the
+row: the edited value and incremented revision must persist. A server restart
+must preserve it too. Create a new kind and new id with an object value. Confirm
+its owner-created marker; test a guarded deletion and a stale revision conflict
+from a second tab. Genesis deletion stays disabled/refused.
+
+Open the existing creator/play page with
+?canonOrigin=http://127.0.0.1:8787 and reload after a safe hair/palette/skin edit;
+the unchanged creator code must read the edited public definitions. Restart the
+server to adopt changes in server-side policies. Existing Scene editor and
+appearance flows remain independent. Inspect git diff -- canon/*.sql
+ docs/runtime/canon/*.sql: no genesis changes. Never commit the generated SQLite
+files or private server/data. CI and the static deployed shell cannot prove local
+SQLite persistence or the owner's browser's loopback permissions; those local
+acceptance checks remain necessary.
+
+
+### Public SQLite fence clarification
+
+FLAGGED FOR OVERRULE: the pre-existing private-server import fence now permits
+native Node SQLite in exactly src/storage/living-canon.js, the public canon
+adapter. The private server import ban remains unconditional across src, and
+all other src files still reject native SQLite. The exception asserts the fixed
+canon/living.sqlite default and forbids private-ledger references. This is a
+public storage adapter, not a new private authority; the parity guard is unchanged.
+
 
 ## First-sense flow: First Steps
 
