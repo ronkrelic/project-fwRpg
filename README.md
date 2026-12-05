@@ -2958,3 +2958,11 @@ explicit Enter before time starts; native saved-traveler picker; world-axis WASD
 with normalized diagonals; fresh-world restart, not persisted respawn. Runtime
 census rises 36 → 37; default saved authorities remain 25. First Light, creator,
 admin, canon SQL, workflows and docs/vendor are untouched by this leg.
+
+Rendering-leg implementation addendum: primitive args preserve finite numbers
+and boolean geometry flags (the creator's cylinder recipe uses openEnded:false);
+only position/scale/rotation are strict three-number vectors. The owner approved
+narrow inventory/scanning updates in tests/first-light.test.js and
+tests/first-light-canon.test.js for the isolated lesson and its single read-only
+character-storage capability. The byte-parity guard test itself is unchanged,
+as are all First Light and creator assets/behavior.

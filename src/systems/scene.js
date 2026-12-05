@@ -23,8 +23,11 @@ function recipe(value) {
     assertKey(p.id); assertKey(p.geometry); assertKey(p.color);
     if (ids.has(p.id)) throw new TypeError('Duplicate scene piece');
     ids.add(p.id);
-    for (const k of ['args','position','scale','rotation']) {
-      if (!Array.isArray(p[k]) || !p[k].every(Number.isFinite) || (k !== 'args' && p[k].length !== 3)) throw new TypeError('Invalid scene primitive vector');
+    // Geometry constructor flags (e.g. an open-ended cylinder) are booleans in
+    // the creator recipe. Shape vectors remain strictly three finite numbers.
+    if (!Array.isArray(p.args) || !p.args.every(v=>typeof v === 'boolean' || Number.isFinite(v))) throw new TypeError('Invalid scene primitive arguments');
+    for (const k of ['position','scale','rotation']) {
+      if (!Array.isArray(p[k]) || !p[k].every(Number.isFinite) || p[k].length !== 3) throw new TypeError('Invalid scene primitive vector');
     }
   }
   return data;

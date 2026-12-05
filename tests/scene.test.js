@@ -102,3 +102,8 @@ test('scene: retired population disappears from pulls and static saves',()=>{
   assert.deepEqual(w.scene.pull(),{entities:[]});assert.deepEqual(w.scene.snapshot(),{records:[]});
   assert.deepEqual(SceneSystem.restore(w.scene.snapshot(),w).pull(),{entities:[]});
 });
+test('scene: creator primitive arguments preserve boolean geometry flags',()=>{
+  const w=simple(),appearance=look();appearance.pieces[0].geometry='cylinder';appearance.pieces[0].args=[1,1,2,4,1,false,Math.PI/4];
+  w.scene.register(w.a,{appearance});assert.deepEqual(w.scene.pull().entities[0].appearance,appearance);
+  const malformed=look();malformed.pieces[0].args=[Infinity];assert.throws(()=>w.scene.setAppearance(w.a,malformed));
+});
