@@ -27,7 +27,7 @@ async function wire(t){
  const login=await api('/admin/login','POST',{username:'tAdmin',password:'admin'});assert.equal(login.status,200);return {api,token:login.data.token,scenePath,privatePath:new URL('../data/'+filename,import.meta.url)};
 }
 test('scene-store: CRUD creates detached records, renames and deletes by revision',t=>{
- const {db}=store(t),scene=newScene('First'),r=db.save({scene});assert.equal(r.revision,1);assert.equal(db.list().length,1);r.scene.name='Renamed';const next=db.save(r);assert.equal(next.revision,2);assert.equal(db.get(r.id).scene.name,'Renamed');next.scene.name='Not saved';assert.equal(db.get(r.id).scene.name,'Renamed');assert.deepEqual(db.remove(r.id,2),{ok:true});assert.equal(db.get(r.id),null);
+ const {db}=store(t),scene=newScene('First'),r=db.save({scene});assert.equal(r.revision,1);assert.equal(db.list().length,2);r.scene.name='Renamed';const next=db.save(r);assert.equal(next.revision,2);assert.equal(db.get(r.id).scene.name,'Renamed');next.scene.name='Not saved';assert.equal(db.get(r.id).scene.name,'Renamed');assert.deepEqual(db.remove(r.id,2),{ok:true});assert.equal(db.get(r.id),null);
 });
 test('scene-store: persistent public canon survives close and reopen',t=>{
  const {db,path}=store(t),r=db.save({scene:newScene()});db.close();const next=openSceneStore(path);t.after(()=>next.close());assert.deepEqual(next.get(r.id),r);
@@ -36,18 +36,18 @@ test('scene-store: stale revisions cannot overwrite or delete another admin save
  const {db}=store(t),r=db.save({scene:newScene()});db.save(r);assert.throws(()=>db.save(r),RangeError);assert.throws(()=>db.remove(r.id,1),RangeError);assert.equal(db.get(r.id).revision,2);
 });
 test('scene-store: invalid envelopes and broken vocabulary never reach SQLite',t=>{
- const {db}=store(t),scene=newScene(),e=addEntity(scene,{x:0,z:0});e.appearance='missing';assert.throws(()=>db.save({scene}));assert.equal(db.list().length,0);assert.throws(()=>db.save({scene:{...newScene(),privateDb:'leak'}}));
+ const {db}=store(t),scene=newScene(),e=addEntity(scene,{x:0,z:0});e.appearance='missing';assert.throws(()=>db.save({scene}));assert.equal(db.list().length,1);assert.throws(()=>db.save({scene:{...newScene(),privateDb:'leak'}}));
 });
 test('scene-store: only fenced editor_scene table exists; seed bytes and private DB stay intact',t=>{
  const before=seedBytes(),dir=scratch(t),privatePath=join(dir,'private.sqlite'),privateDb=new DatabaseSync(privatePath);privateDb.exec("CREATE TABLE secret(value TEXT); INSERT INTO secret VALUES ('private sentinel')");privateDb.close();const privateBefore=readFileSync(privatePath);
- const path=join(dir,'public.sqlite'),db=openSceneStore(path),r=db.save({scene:newScene()});db.save(r);db.remove(r.id,2);db.close();const inspect=new DatabaseSync(path,{readOnly:true});assert.deepEqual(inspect.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name),['editor_scene','editor_appearance']);inspect.close();assert.deepEqual(seedBytes(),before);assert.deepEqual(readFileSync(privatePath),privateBefore);
+ const path=join(dir,'public.sqlite'),db=openSceneStore(path),r=db.save({scene:newScene()});db.save(r);db.remove(r.id,2);db.close();const inspect=new DatabaseSync(path,{readOnly:true});assert.deepEqual(inspect.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name),['editor_scene','editor_appearance','editor_scene_genesis']);inspect.close();assert.deepEqual(seedBytes(),before);assert.deepEqual(readFileSync(privatePath),privateBefore);
 });
 test('scene-http: anonymous and player populations cannot use any admin CRUD route',async t=>{
  const f=await wire(t);for(const method of ['GET','POST','DELETE'])assert.equal((await f.api('/admin/scenes'+(method==='DELETE'?'/missing':''),method,method==='GET'?undefined:{id:null,revision:0,scene:newScene()})).status,401);
  await f.api('/register','POST',{username:'sceneplayer',password:'test-password-123'});const p=await f.api('/login','POST',{username:'sceneplayer',password:'test-password-123'});assert.equal(p.status,200);assert.equal((await f.api('/admin/scenes','POST',{id:null,revision:0,scene:newScene()},p.data.token)).status,403);
 });
 test('scene-http: admin create, public fresh read, rename, conflict and delete execute',async t=>{
- const f=await wire(t),made=await f.api('/admin/scenes','POST',{id:null,revision:0,scene:newScene('Before')},f.token);assert.equal(made.status,201);const r=made.data;assert.equal((await f.api('/canon/scenes')).data.scenes.length,1);r.scene.name='After';const saved=await f.api('/admin/scenes','POST',r,f.token);assert.equal(saved.status,200);assert.equal((await f.api('/canon/scenes/'+r.id)).data.scene.name,'After');assert.equal((await f.api('/admin/scenes','POST',r,f.token)).status,409);assert.equal((await f.api('/admin/scenes/'+r.id,'DELETE',{revision:2},f.token)).status,200);assert.equal((await f.api('/canon/scenes/'+r.id)).status,404);
+ const f=await wire(t),made=await f.api('/admin/scenes','POST',{id:null,revision:0,scene:newScene('Before')},f.token);assert.equal(made.status,201);const r=made.data;assert.equal((await f.api('/canon/scenes')).data.scenes.length,2);r.scene.name='After';const saved=await f.api('/admin/scenes','POST',r,f.token);assert.equal(saved.status,200);assert.equal((await f.api('/canon/scenes/'+r.id)).data.scene.name,'After');assert.equal((await f.api('/admin/scenes','POST',r,f.token)).status,409);assert.equal((await f.api('/admin/scenes/'+r.id,'DELETE',{revision:2},f.token)).status,200);assert.equal((await f.api('/canon/scenes/'+r.id)).status,404);
 });
 test('scene-http: invalid data and unlisted browser origins are refused',async t=>{
  const f=await wire(t);assert.equal((await f.api('/admin/scenes','POST',{id:null,revision:0,scene:{name:'bad'}},f.token)).status,400);assert.equal((await f.api('/canon/scenes','GET',undefined,undefined,'https://untrusted.invalid')).status,403);assert.equal((await f.api('/canon/scenes','GET',undefined,undefined,'https://thefoundationsofgaming.github.io')).status,200);
