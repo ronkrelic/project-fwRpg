@@ -1,7 +1,7 @@
 /**
  * three.js provenance, executable integrity and deliberately narrow client boundary.
  * Hashes describe unmodified files from the official three@0.187.0 npm tarball;
- * First Light is the sole rendering composition root; the framework stays headless.
+ * Player pages and the admin scene viewport may render; src stays headless.
  * @module tests/three-vendor
  */
 import test from 'node:test';
@@ -31,7 +31,7 @@ function referencesThree(source) {
 // Only client code may wire the renderer. The inert mirror is separately byte-pinned.
 const rendererMirror = new Set(['LICENSE', 'NOTICE.md', 'build/three.module.js', 'build/three.core.js'].map(p => 'docs/vendor/three/' + p));
 function violatesFence(path, source) {
-  const client = path.startsWith('docs/play/') && !path.split('/').some(p => p === '..' || p === '.');
+  const client = (path.startsWith('docs/play/') || path.startsWith('docs/admin/')) && !path.split('/').some(p => p === '..' || p === '.');
   return !client && !rendererMirror.has(path) && referencesThree(source);
 }
 
@@ -112,7 +112,7 @@ test('three fence: ordinary headless text and the existing SQLite adapter are al
   ]) assert.equal(referencesThree(source), false, source);
 });
 
-test('three fence: every src, server and docs file respects the sole rendered client', async () => {
+test('three fence: every src, server and docs file respects the player and admin renderer fence', async () => {
   for (const folder of ['src', 'server', 'docs']) {
     const files = await filesBelow(new URL('../' + folder + '/', import.meta.url));
     assert.ok(files.length > 0, folder + ' must really be scanned');
@@ -137,7 +137,7 @@ test('three fence: both package manifests retain zero installed dependencies', a
 
 test('three fence: rendered client is allowed and all neighboring boundaries reject imports', () => {
   for (const source of ["import * as graphics from 'three';", "import('../vendor/three/build/three.module.js')", '<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js"}}</script>']) {
-    for (const path of ['docs/play/index.html', 'docs/play/scene.js', 'docs/play/future/view.js']) assert.equal(violatesFence(path, source), false, path);
-    for (const path of ['src/core/a.js', 'src/systems/a.js', 'server/a.js', 'docs/index.html', 'docs/admin/index.html', 'docs/playful/a.js', 'docs/play/../escape.js', 'docs/runtime/src/a.js', 'docs/vendor/three/extra.js']) assert.equal(violatesFence(path, source), true, path);
+    for (const path of ['docs/play/index.html', 'docs/play/scene.js', 'docs/play/future/view.js', 'docs/admin/index.html', 'docs/admin/scene-view.js']) assert.equal(violatesFence(path, source), false, path);
+    for (const path of ['src/core/a.js', 'src/systems/a.js', 'server/a.js', 'docs/index.html', 'docs/administrator/a.js', 'docs/admin/../escape.js', 'docs/playful/a.js', 'docs/play/../escape.js', 'docs/runtime/src/a.js', 'docs/vendor/three/extra.js']) assert.equal(violatesFence(path, source), true, path);
   }
 });
