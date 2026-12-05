@@ -31,7 +31,7 @@ export function createGrove(traveler,canon,data=GROVE) {
     const id=entities.spawn(spec.kind);
     const receipt=movement.register(id,{controller:spec.controller,position:spec.position,maxSpeed:spec.speed});
     if (!receipt.accepted) throw new Error(receipt.reason);
-    targets.set(id,new StatBlock({registry:statsRegistry,events,keys:[data.capacity.key],ids:new SerialIdGenerator('stat-'+id)}));
+    targets.set(id,new StatBlock({registry:statsRegistry,events,keys:[data.capacity.key],ids:new SerialIdGenerator('stat-'+targets.size)}));
     return id;
   };
   const player=enroll(data.player),npc=enroll(data.npc);

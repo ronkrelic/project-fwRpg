@@ -25,7 +25,7 @@ test('First Light: Pages mirrors pin every source byte and exact inventory', asy
   }
 });
 test('First Light: start files exist and local import map resolves real vendored files', async () => {
-  assert.deepEqual(await walk('docs/play'), ['appearance.js','creator-flow.js','creator-ui.js','figure.js','figure-view.js','app.js','audio.js','birth.js','character-ui.js','characters.js','index.html','menu.js','scene.js','style.css','world.js'].map(p=>'docs/play/'+p).sort());
+  assert.deepEqual(await walk('docs/play'), ['appearance.js','creator-flow.js','creator-ui.js','figure.js','figure-view.js','app.js','audio.js','birth.js','character-ui.js','characters.js','index.html','menu.js','scene.js','style.css','world.js','night-grove/app.js','night-grove/data.js','night-grove/index.html','night-grove/logic.js','night-grove/style.css','night-grove/view.js','night-grove/world.js'].map(p=>'docs/play/'+p).sort());
   const html = await read('docs/play/index.html');
   const map = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
   assert.deepEqual(map, { imports: { three: '../vendor/three/build/three.module.js' } });
@@ -43,6 +43,13 @@ test('First Light: client references no external assets, services, dependencies 
     const permitted = ['globalThis.localStorage.getItem(key)', 'globalThis.localStorage.setItem(key, value)'];
     let scanned = text;
     if (path === 'docs/play/app.js') for (const access of permitted) { assert.equal(text.split(access).length - 1, 1); scanned = scanned.replace(access, 'browserCharacterStorage'); }
+    // The independent rendering lesson gets exactly one READ capability, never a writer.
+    if (path === 'docs/play/night-grove/app.js') {
+      const access = permitted[0];
+      assert.equal(text.split(access).length - 1, 1);
+      assert.ok(!text.includes('.setItem('));
+      scanned = scanned.replace(access, 'readOnlyCharacterStorage');
+    }
     assert.doesNotMatch(scanned, /localStorage|sessionStorage|indexedDB|new WebSocket|fetch\s*\(/, path);
     for (const match of text.matchAll(/(?:from\s*|import\s*\(\s*)['"]([^'"]+)['"]/g)) {
       if (match[1] === 'three') continue;

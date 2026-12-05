@@ -18,9 +18,25 @@ test('First Light: every page load pulls live public SQL through the unchanged p
   assert.deepEqual((await readdir(new URL('docs/runtime/canon/', root))).sort(), [...CANON_FILES].sort());
   for (const path of CANON_FILES) assert.equal(await read('docs/runtime/canon/' + path), await read('canon/' + path));
   assert.deepEqual((await readdir(new URL('docs/runtime/', root))).sort(), ['canon','src','vendor']);
-  for (const name of await readdir(new URL('docs/play/', root))) {
-    const text = await read('docs/play/' + name);
-    const scanned = name === 'app.js' ? text.replace('globalThis.localStorage.getItem(key)', '').replace('globalThis.localStorage.setItem(key, value)', '') : text;
+  // New lessons may be directories; keep scanning every asset rather than skipping them.
+  async function files(path) {
+    const result = [];
+    for (const entry of await readdir(new URL(path + '/', root), { withFileTypes: true })) {
+      if (entry.isDirectory()) result.push(...await files(path + '/' + entry.name));
+      else result.push(path + '/' + entry.name);
+    }
+    return result;
+  }
+  for (const path of await files('docs/play')) {
+    const text = await read(path);
+    let scanned = text;
+    if (path === 'docs/play/app.js') scanned = scanned.replace('globalThis.localStorage.getItem(key)', '').replace('globalThis.localStorage.setItem(key, value)', '');
+    if (path === 'docs/play/night-grove/app.js') {
+      const access = 'globalThis.localStorage.getItem(key)';
+      assert.equal(text.split(access).length - 1, 1);
+      assert.ok(!text.includes('.setItem('));
+      scanned = scanned.replace(access, '');
+    }
     assert.doesNotMatch(scanned, /serviceWorker|caches\.open|localStorage|sessionStorage|indexedDB|INSERT INTO|CREATE TABLE|server\/data/);
   }
 });

@@ -60,7 +60,7 @@ test('night-grove: maker-authored data changes population appearance and attack 
 test('night-grove: page offers creator guidance, native controls, restart and vital readout',async()=>{
   const html=await readFile(new URL('../docs/play/night-grove/index.html',import.meta.url),'utf8');
   for(const id of ['travelers','start','restart','pause','pool','health','readback'])assert.ok(html.includes('id="'+id+'"'));
-  assert.match(html,/href="../"/);assert.match(html,/No click-to-move/);
-  const app=await readFile(new URL('../docs/play/night-grove/app.js',import.meta.url),'utf8');assert.doesNotMatch(app,/setItems*(/);
+  assert.ok(html.includes('href="../"'));assert.match(html,/No click-to-move/);
+  const app=await readFile(new URL('../docs/play/night-grove/app.js',import.meta.url),'utf8');assert.ok(!app.includes('.setItem('));
   const world=await readFile(new URL('../docs/play/night-grove/world.js',import.meta.url),'utf8');assert.doesNotMatch(world,/camera|Raycaster|three/);
 });

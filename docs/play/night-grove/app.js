@@ -9,6 +9,8 @@ import { createGrove } from './world.js';
 import { createGroveView } from './view.js';
 import { GROVE } from './data.js';
 const $=id=>document.getElementById(id),keys=new Set();
+// Only this read capability crosses from browser storage into the demo.
+const characterStorage=Object.freeze({getItem:key=>globalThis.localStorage.getItem(key)});
 let travelers=[],world=null,view=null,running=false,previous=null,elapsed=0,frame=0,lastHits=-1,lastMind=null;
 /** Expose DETACHED read-only evidence, not mutation handles or cached game truth. */
 Object.defineProperty(globalThis,'groveEvidence',{configurable:true,get:()=>world ? {
@@ -32,7 +34,7 @@ function show(snapshot){
 function start(){
   try{
     // Reread on every entry: another tab may have removed a birth record.
-    travelers=loadTravelers(canon,localStorage);
+    travelers=loadTravelers(canon,characterStorage);
     const traveler=travelers.find(t=>t.id===$('travelers').value);
     if(!traveler)throw new Error(NO_TRAVELER);
     const next=createGrove(traveler,canon);
@@ -60,7 +62,7 @@ for(const button of document.querySelectorAll('[data-walk]')){
 $('left').onclick=()=>view?.orbit(.2);$('right').onclick=()=>view?.orbit(-.2);
 $('near').onclick=()=>view?.zoom(.85);$('far').onclick=()=>view?.zoom(1.15);
 try{
-  travelers=loadTravelers(canon,localStorage);
+  travelers=loadTravelers(canon,characterStorage);
   for(const record of travelers){const option=document.createElement('option');option.value=record.id;option.textContent=record.name+' · '+(record.race??'legacy');$('travelers').append(option);}
   $('travelers').disabled=travelers.length<2;$('start').disabled=!travelers.length;
   $('message').textContent=travelers.length?'A saved traveler is ready. Enter when ready; nothing is saved here.':NO_TRAVELER;
