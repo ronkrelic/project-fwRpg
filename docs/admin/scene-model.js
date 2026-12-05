@@ -4,12 +4,16 @@
  * Existing recipes are assigned, never edited here. Angles are radians.
  * @module admin/scene-model
  */
+import { DefinitionRegistry } from '../runtime/src/core/registry.js';
+import { registerStat } from '../runtime/src/systems/stats.js';
+import { registerPool } from '../runtime/src/systems/pools.js';
+import { registerBehavior } from '../runtime/src/systems/minds.js';
 import { GROVE } from '../play/night-grove/data.js';
 export const VERBS=Object.freeze(['wait','move','follow','retreat','attack','patrol']);
 export const copy=value=>JSON.parse(JSON.stringify(value));
 const refuse=message=>{throw new TypeError(message);};
-const key=value=>typeof value==='string' && /^[a-zA-Z0-9_:-]{1,80}$/.test(value);
-const point=value=>value && ['x','y','z'].every(k=>Number.isFinite(value[k]) && Math.abs(value[k])<=10000);
+const key=value=>typeof value==='string' && !['__proto__','constructor','prototype'].includes(value) && /^[a-zA-Z0-9_:-]{1,80}$/.test(value);
+const point=value=>value && Object.keys(value).sort().join()==='x,y,z' && ['x','y','z'].every(k=>Number.isFinite(value[k]) && Math.abs(value[k])<=10000);
 /** Half-unit default; explicit finite positive snap prevents NaN placement. */
 export function snap(value,size=.5){if(!Number.isFinite(value)||!Number.isFinite(size)||size<=0)refuse('Finite positive grid required');return Math.round(value/size)*size;}
 export function placement(point,size=.5){return {x:snap(point.x,size),y:0,z:snap(point.z,size)};}
@@ -56,6 +60,21 @@ export function validateScene(input){
   if(!(typeof e.appearance==='string'&&Object.hasOwn(s.recipes,e.appearance))||e.behavior!==null&&!Object.hasOwn(s.behaviors,e.behavior)||!Array.isArray(e.poolKeys)||new Set(e.poolKeys).size!==e.poolKeys.length||!e.poolKeys.every(k=>poolKeys.has(k)))refuse('Invalid entity wiring');
   if(e.behavior!==null&&!e.poolKeys.includes(s.behaviors[e.behavior].profile.poolKey))refuse('Behavior requires its pool');
  }
+ // Delegate graph/stat/pool grammar to the existing authored vocabulary.
+ // The temporary registries validate data only; no runtime world is created.
+ try{
+  const stats=new DefinitionRegistry(),pools=new DefinitionRegistry();
+  s.stats.forEach(d=>registerStat(stats,d));s.pools.forEach(d=>registerPool(pools,d));
+  for(const b of Object.values(s.behaviors)){
+   if(Object.keys(b).sort().join()!=='graph,profile'||Object.keys(b.profile).sort().join()!=='poolKey,radius,targetKinds'||new Set(b.profile.targetKinds).size!==b.profile.targetKinds.length)refuse('Invalid profile fields');
+   registerBehavior(new DefinitionRegistry(),{...b.graph,key:'validation'});
+   for(const state of b.graph.states){
+    const a=state.intent,fields={wait:['type'],move:['destination','type'],follow:['stopDistance','type'],retreat:['distance','type'],attack:['attackKey','type'],patrol:['type','waypoints']}[a.type];
+    if(Object.keys(a).sort().join()!==fields.join())refuse('Invalid action fields');
+    if(a.type==='follow'&&(!Number.isFinite(a.stopDistance)||a.stopDistance<0)||a.type==='retreat'&&(!Number.isFinite(a.distance)||a.distance<0))refuse('Invalid action amount');
+   }
+  }
+ }catch{refuse('Invalid authored stat, pool or behavior grammar');}
  return s;
 }
 /** Placement identity is authored content, not a runtime EntityRegistry identity. */
