@@ -3127,3 +3127,99 @@ not an authenticated connection to an owner's loopback server.
 
 Judgment call: one admin-skinned panel with numeric fields, typed JSON arguments,
 native/hex colors and an existing-color palette; no new renderer or form rules.
+
+
+## Writable canon leg — December 4, 2026
+
+### FLAGGED FIRST FOR OVERRULE: GENESIS ONLY
+
+The nine hand-written canon/*.sql files and their public mirrors are immutable
+historical genesis. They seed a living public database once; after its committed
+initialization marker exists, the living database is truth and genesis is not
+read again for seeding. Layered SQL overrides were considered and not selected.
+No SQL-writing workshop remains: its old write entry points fail closed, and
+its HTTP draft/approve routes return 410 to authenticated development admins.
+Old per-area forms remain previews; use the new **Canon** tab for writes.
+
+### Explicit judgment calls (each open to owner overrule)
+
+* **Location:** canon/living.sqlite, separate from canon/scenes.sqlite. This
+  isolates the generic definition lifecycle from the established scene/appearance
+  schema and its backups. Both are PUBLIC canon, never private server/data.
+  Back up both public SQLite files independently, with the server stopped (or
+  SQLite-consistent backup tooling); retain their initialization metadata. Never
+  overwrite a living file merely to refresh genesis. Deleting that file is an
+  explicit reset to genesis, not a migration or ordinary edit.
+* **Identities:** genesis rows may change data, never identity, and cannot be
+  deleted. Owner-created identities require revision-pinned explicit deletion
+  confirmation; existing saves may reference them. There is no rename endpoint.
+* **Propagation:** reads remain frozen get/has/ids/kinds snapshots. A running
+  server/world does not hot-reload. Restart the server to adopt edited canon;
+  clients pull a fresh public snapshot on their next load.
+* **Browser story:** static GitHub Pages has no writable server. The loader
+  first requests same-origin /canon/definitions. Only an unconfigured static
+  host's 404 falls back to immutable SQL. To use the local living API from an
+  unchanged creator/play page, add ?canonOrigin=http://127.0.0.1:8787 to its URL.
+  That explicit API must be available and permit the Pages origin; failures never
+  silently substitute genesis. The parameter is a public API origin, not a token.
+  Mixed-content/local-network browser permissions remain host/browser concerns.
+* **UI:** the 28th tab is a generic raw JSON object editor for v1, not game-specific
+  forms. Existing identities lock kind/id; genesis provenance and revision are
+  visible. Validation is finite plain JSON object validation, not per-kind game
+  semantic validation: admins can author data a particular consumer rejects.
+* **Legacy workshop:** seed-writing functions are retired, while read-only
+  genesis inspection and safe draft-preview validation remain for older tabs.
+
+### API surface and fences
+
+Public GET /canon/definitions returns {kinds,rows}; append /:kind to list one
+kind, or /:kind/:id to read a row. Encode each identity as a URL component.
+Rows are {kind,id,data,revision,genesis}; no private ledger fields are joined.
+
+Admin GET uses the same paths under /admin/canon/definitions and the same admin
+bearer/session/origin checks as scenes and appearances. POST the collection with
+exactly {kind,id,data,revision}: revision 0 creates (201), a current positive
+revision changes data only (200). Duplicate/stale identities return 409. DELETE
+/:kind/:id requires exactly {revision,confirm:true}; protected genesis or invalid
+data/envelopes return 400, stale revisions 409. Bodies retain the existing size
+bound and JSON media-type rule. Sessions are rechecked after async reads/bodies,
+player credentials cannot write, and CORS grants no cookie credentials.
+
+No gameplay SQL or database handle escapes the frozen read facade. The Node
+adapter uses a fixed composition-owned public path, bound parameters, a first-run
+transaction and an initialization marker. Genesis files and private databases
+are never write targets. All changed src files have same-commit runtime mirrors;
+there are no new systems, dependencies, workflows or vendor changes. Census:37.
+
+### Proof and local acceptance
+
+The prior baseline is 1,262 framework + 125 server = 1,387 tests. New node:test
+proofs cover first-run genesis, subsequent living truth, unchanged SQL trees,
+generic CRUD, revision conflicts, validation, public reads, admin/player/origin
+fences, session expiry/rechecks, detached snapshots, browser fallback policy and
+API-to-reopen persistence. The delivery report records actual CI totals and links,
+not an assumed count. Seed-content assertions load fresh genesis, separately
+from writable-mechanism tests. No shell or local server was launched remotely.
+
+On Node 24.x, from the repository root:
+
+    NODE_ENV=development RPG_DEV_ADMIN=1 node server/local-admin.js
+
+Open https://thefoundationsofgaming.github.io/the-rpg-foundation/admin/ and enter
+API origin http://127.0.0.1:8787; sign in as tAdmin using the existing development
+fixture. Open **Canon**. A fresh store has29 rows. Choose a birth-stat row, edit
+its base (or edit the character-slot value), save, reload the page and reopen the
+row: the edited value and incremented revision must persist. A server restart
+must preserve it too. Create a new kind and new id with an object value. Confirm
+its owner-created marker; test a guarded deletion and a stale revision conflict
+from a second tab. Genesis deletion stays disabled/refused.
+
+Open the existing creator/play page with
+?canonOrigin=http://127.0.0.1:8787 and reload after a safe hair/palette/skin edit;
+the unchanged creator code must read the edited public definitions. Restart the
+server to adopt changes in server-side policies. Existing Scene editor and
+appearance flows remain independent. Inspect git diff -- canon/*.sql
+ docs/runtime/canon/*.sql: no genesis changes. Never commit the generated SQLite
+files or private server/data. CI and the static deployed shell cannot prove local
+SQLite persistence or the owner's browser's loopback permissions; those local
+acceptance checks remain necessary.

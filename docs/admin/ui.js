@@ -7,9 +7,10 @@
  */
 import {TABS as CORE_TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme, createApproval} from './model.js';
 import {mountSceneEditor} from './scene-editor.js';
+import {mountCanonEditor} from './canon-editor.js';
 // Keep all 26 existing menu definitions intact; append one independent maker tab.
-const TABS=[...CORE_TABS,{id:'scenes',title:'Scene editor',group:'World maker',description:'Place, wire and playtest public canon scenes.'}];
-let sceneEditor=null;
+const TABS=[...CORE_TABS,{id:'scenes',title:'Scene editor',group:'World maker',description:'Place, wire and playtest public canon scenes.'},{id:'canon',title:'Canon',group:'World maker',description:'Edit generic living definitions without changing genesis SQL.'}];
+let sceneEditor=null,canonEditor=null;
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,run,cls)=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',run);return b;};
@@ -31,7 +32,7 @@ for(const node of [...session.children])if(node.tagName!=='BUTTON')sessionDetail
 session.prepend(el('span','Admin session','session-label'));session.append(sessionDetails);mast.append(session);
 const bar=el('div',undefined,'workshop-bar'), state=el('span','Waiting for canon…','subtle');
 const reviewButton=button('Review drafts (0)',()=>select('review',true),'primary');
-const reloadButton=button('Reload canon from disk',()=>load());bar.append(state,reloadButton,reviewButton);
+const reloadButton=button('Reload living canon',()=>load());bar.append(state,reloadButton,reviewButton);
 const layout=el('div',undefined,'workshop-layout'), nav=el('div',undefined,'workshop-nav'), content=el('div',undefined,'workshop-content');
 nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Maker control areas');nav.setAttribute('aria-orientation','vertical');
 const tabs=new Map(),screens=new Map();
@@ -94,7 +95,7 @@ function rowCard(row,preview) {
 /** Explicit old/new table, including row identity, never a generic success toast. */
 function renderReview() {
  const screen=screens.get('review');screen.replaceChildren(el('div','DRAFT & APPROVAL','eyebrow'),el('h2','Review before the world changes.'));
- screen.append(el('p','Draft previews are held in this tab only. Reloading, logging out or reloading canon discards them. Approval requires a connected trusted server (local development). It writes local SQL and mirrors, never commits or pushes.','boundary'));
+ screen.append(el('p','LEGACY PREVIEW ONLY — writing SQL has been retired. Use the Canon tab to edit living definitions. Draft previews are held in this tab only. Reloading, logging out or reloading canon discards them. The retired approval path cannot write SQL or mirrors.','boundary'));
  const drafts=book.list();reviewButton.textContent='Review drafts ('+drafts.length+')';
  if(!drafts.length)screen.append(el('p','No draft previews yet. Change a field, then choose “Draft this change”.','empty-state'));
  for(const row of drafts){const card=el('article',undefined,'canon-card');card.append(el('h3',row.data.label??row.id),el('code',row.kind+' / '+row.id));
@@ -102,29 +103,29 @@ function renderReview() {
   const before=leaves(row.data),after=leaves(row.proposed);
   before.forEach((leaf,i)=>{if(JSON.stringify(leaf.value)===JSON.stringify(after[i].value))return;const line=el('tr');for(const text of [label(leaf.path,row.kind),JSON.stringify(leaf.value),JSON.stringify(after[i].value)])line.append(el('td',text));body.append(line);});table.append(body);const scroll=el('div',undefined,'table-scroll');scroll.append(table);card.append(scroll);screen.append(card);
  }
- const actions=el('div',undefined,'review-actions');const approve=button('Approve & write canon',async()=>{
+ const actions=el('div',undefined,'review-actions');const approve=button('Genesis writer retired — use Canon',async()=>{
   const current=epoch,connection=approval;try{
    const result=await connection.submit(book.list());if(current!==epoch)return;
    book.clear();await load();if(current+1===epoch)say(result.message+' Files: '+result.files.join(', '));
   }catch(error){if(current===epoch){say(error.message+' If the connection was interrupted during approval, inspect the working-tree diff before retrying.');renderReview();}}
  });
  const gate=approval?.status(drafts)??{enabled:false,reason:'Approval requires a connected trusted server (local development).'};
- approve.disabled=!gate.enabled;approve.title=gate.reason;screen.append(el('p',gate.reason,'boundary'));
+ approve.disabled=true;approve.title=gate.reason;screen.append(el('p',gate.reason,'boundary'));
  actions.append(button('Discard all draft previews',()=>{book.clear();renderAll();say('Draft previews discarded. Canon was not changed.');}),approve);screen.append(actions);
- screen.append(el('p','Approval: one explicit batch writes literal canon/*.sql and identical docs/runtime/canon mirrors together in the local working tree. Review the diff in GitHub Desktop, then commit. The server revalidates all changed rows before writing. Restart the server to read the new canon.','subtle'));
+ screen.append(el('p','GENESIS IS IMMUTABLE. Living changes are saved only in the Canon tab. Restart the server to adopt them; clients adopt on their next load.','subtle'));
 }
 function renderAll() {
- for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);if(tab.id==='scenes'){if(api&&!sceneEditor){screen.replaceChildren();sceneEditor=mountSceneEditor(screen,api);}continue;}screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
+ for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);if(tab.id==='canon'){if(api&&!canonEditor){screen.replaceChildren();canonEditor=mountCanonEditor(screen,api);}continue;}if(tab.id==='scenes'){if(api&&!sceneEditor){screen.replaceChildren();sceneEditor=mountSceneEditor(screen,api);}continue;}screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
   if(tab.id==='accounts'){screen.append(badge('LIVE ACCOUNT OPERATIONS'),accountContents);continue;}
   if(tab.id==='desk'){
-   screen.append(el('p','Draft changes deliberately, review them, then approve through a connected trusted development server. Only local SQL and its mirror change; the owner reviews and commits.','boundary'));
-   const cards=el('div',undefined,'desk-grid');for(const [title,text] of [['01 / Read','Every canon read reloads the repository’s literal SQL. No invented example values.'],['02 / Draft','Character and appearance dials make in-memory previews only. Nothing auto-applies.'],['03 / Review','See the exact row, old value and proposed value. Explicit approval needs a connected trusted development server.'],['04 / Own','Committed SQL remains the truth. Private server data never becomes public canon.']]){const c=el('article',undefined,'canon-card');c.append(el('h3',title),el('p',text));cards.append(c);}screen.append(cards);
+   screen.append(el('p','Use the Canon tab to edit generic living definitions. Older per-area forms remain preview-only. Genesis SQL and mirrors never change.','boundary'));
+   const cards=el('div',undefined,'desk-grid');for(const [title,text] of [['01 / Read','Every canon load reads living definitions. Genesis seeds only the first load.'],['02 / Draft','Character and appearance dials make in-memory previews only. Nothing auto-applies.'],['03 / Review','Legacy drafts show old/new previews; use the Canon tab for revision-safe writes.'],['04 / Own','Living public canon is the truth. Private server data never becomes public canon.']]){const c=el('article',undefined,'canon-card');c.append(el('h3',title),el('p',text));cards.append(c);}screen.append(cards);
    if(snapshot){screen.append(el('h3','Canon & serving mirror'));const list=el('ul');for(const f of snapshot.files)list.append(el('li',f.name+' — '+(f.mirrorMatches?'mirror matches':'MIRROR MISMATCH — inspect the working tree')));screen.append(list);}continue;
   }
   if(tab.id==='settings'){screen.append(badge('WORKING NOW'),el('p','Use the persistent theme button in the top bar. Dark is the default; light uses warm paper and bronze. The preference stays in this browser; credentials and drafts do not.'));continue;}
   if(tab.id==='systems'){screen.append(badge('READ-ONLY INVENTORY'));const list=el('ul',undefined,'inventory');for(const name of snapshot?.systems??[])list.append(el('li',name.replace('.js','')));screen.append(list,el('p','Each system keeps its current authority. Individual policy editors are not wired yet.'));continue;}
   if(tab.kind){const preview=PREVIEW_KINDS.includes(tab.kind);screen.append(badge(preview?'DRAFT PREVIEW ONLY':'READ ONLY · NOT WIRED YET'));
-   if(preview)screen.append(el('p','Real canon values below. Edit fields to rehearse a draft; approval writes only through the connected trusted development server. Adding or removing entries is not wired yet.','boundary'));
+   if(preview)screen.append(el('p','Real canon values below. Edit fields to rehearse a draft; these legacy forms never write. Use the Canon tab to create or edit rows.','boundary'));
    let rows=(snapshot?.rows??[]).filter(r=>r.kind===tab.kind||(tab.id==='factions'&&r.kind.startsWith('faction-'))||(tab.id==='talents'&&r.kind.startsWith('talent-')));
    if(!snapshot)screen.append(el('p','Canon has not loaded. Use Reload canon from disk; unavailable values are never replaced with defaults.','empty-state'));
    else if(!rows.length)screen.append(el('p','No authored rows in this area. Nothing has been invented to fill the shelf. Adding entries is not wired yet.','empty-state'));
@@ -146,6 +147,6 @@ function renderAll() {
  renderReview();select(active);
 }
 /** Reload replaces the entire snapshot; late responses after logout are ignored. */
-async function load(){if(!api)return;const current=++epoch;reloadButton.disabled=true;state.textContent='Reading literal canon…';book.clear();snapshot=null;renderAll();try{const data=await approval.check();if(current!==epoch)return;snapshot=data;state.textContent=data.rows.length+' canon rows · '+data.files.length+' SQL files';renderAll();say('Current canon loaded. Draft edits stay in memory until explicit approval; the owner remains the commit gate.');}catch{if(current===epoch){state.textContent='Canon unavailable';say('Canon read failed. No defaults were invented and no files were changed.');}}finally{if(current===epoch)reloadButton.disabled=false;}}
-globalThis.canonWorkshop={open(client){api=client;approval=createApproval(client,()=>renderReview());clearInterval(heartbeat);heartbeat=setInterval(()=>{if(approval&&!approval.status(book.list()).busy)approval.check().catch(()=>{});},5000);document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){sceneEditor?.dispose();sceneEditor=null;epoch++;clearInterval(heartbeat);heartbeat=null;approval=null;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
+async function load(){if(!api)return;const current=++epoch;reloadButton.disabled=true;state.textContent='Reading living canon…';book.clear();snapshot=null;renderAll();try{const data=await api('/admin/canon');if(current!==epoch)return;snapshot=data;state.textContent=data.rows.length+' living rows · immutable genesis';renderAll();say('Living canon loaded. The Canon tab saves revision-pinned JSON. Legacy drafts are previews only; the genesis writer is retired.');}catch{if(current===epoch){state.textContent='Canon unavailable';say('Canon read failed. No defaults were invented and no files were changed.');}}finally{if(current===epoch)reloadButton.disabled=false;}}
+globalThis.canonWorkshop={open(client){api=client;approval=createApproval(client,()=>renderReview());clearInterval(heartbeat);heartbeat=setInterval(()=>{if(approval&&!approval.status(book.list()).busy)approval.check().catch(()=>{});},5000);document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){sceneEditor?.dispose();sceneEditor=null;canonEditor?.dispose();canonEditor=null;epoch++;clearInterval(heartbeat);heartbeat=null;approval=null;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
 renderAll();

@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { ServerHost } from '../src/hosts/server-host.js';
 import { initializeAdmin, operatorTerminal } from './admin.js';
-import { workshopEnabled, workshopSnapshot, workshopPeer, validateDraft, approveDraft, DraftFailure } from './canon-workshop.js';
+import { workshopEnabled, workshopSnapshot, workshopPeer } from './canon-workshop.js';
 
 /** Only this private error type may choose public status/text. */
 class HttpFailure extends Error {
@@ -44,7 +44,7 @@ async function body(req) {
  */
 export async function openHttpServer(server, { world, host = '127.0.0.1', port = 0,
   terminal = operatorTerminal, now = Date.now, sessionLifetimeMs = 12 * 60 * 60 * 1000,
-  maxSessions = 4096, allowedOrigins = [], workshopRoot = new URL('../', import.meta.url), scenePath } = {}) {
+  maxSessions = 4096, allowedOrigins = [], workshopRoot = new URL('../', import.meta.url), scenePath, canonPath } = {}) {
   if (!world || typeof world.fresh !== 'function' || typeof world.entityForCharacter !== 'function') throw new TypeError('World composition required');
   if (!Number.isSafeInteger(sessionLifetimeMs) || sessionLifetimeMs < 1 || !Number.isSafeInteger(maxSessions) || maxSessions < 1) throw new TypeError('Invalid session bounds');
   // Exact serialized origins only: no wildcards, paths, opaque null or reflection.
@@ -57,7 +57,8 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
   const origins = new Set(allowedOrigins);
   /** No Origin is a non-browser client; browser origins must be explicitly listed. */
   const permittedOrigin = req => req.headers.origin === undefined || origins.has(req.headers.origin);
-  let game, sceneReady;
+  let game, sceneReady, definitionReady;
+  const definitions = () => definitionReady ??= import('../src/storage/living-canon.js').then(async ({openLivingCanon}) => {const {genesisSources}=await import('../src/storage/default-canon.js');return openLivingCanon({path:canonPath,sources:genesisSources});});
   // Lazy public-canon extension: existing runtime-only compositions need no editor.
   const sceneStore = () => sceneReady ??= import('./scene-store.js').then(m => m.openSceneStore(scenePath));
   try {
@@ -123,7 +124,7 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
     };
     try {
       const canonRoute = new URL(req.url, 'http://loopback').pathname;
-      if ((canonRoute === '/admin/canon' || canonRoute.startsWith('/admin/canon/')) &&
+      if ((canonRoute === '/admin/canon' || ['/admin/canon/draft','/admin/canon/approve'].includes(canonRoute)) &&
           (!workshop || !workshopEnabled(process.env, host) || !workshopPeer(req.socket.remoteAddress))) throw fail(404, 'Not found');
       if (!permittedOrigin(req)) throw fail(403, 'Origin refused');
       if (req.method === 'OPTIONS') {
@@ -151,6 +152,15 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         return reply(200, mint(account, admin ? 'admin' : 'player'));
       }
       // Public world content only. No account, token or private ledger is read.
+      const publicDefinitions=/^\/canon\/definitions(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(path);
+      if(method==='GET'&&publicDefinitions){
+        let kind,id;try{kind=publicDefinitions[1]===undefined?undefined:decodeURIComponent(publicDefinitions[1]);id=publicDefinitions[2]===undefined?undefined:decodeURIComponent(publicDefinitions[2]);}catch{throw fail(400,'Invalid canon identity');}
+        const store=await definitions();
+        try{
+          if(id!==undefined){const record=store.get(kind,id);if(!record)throw fail(404,'Canon row not found');return reply(200,record);}
+          return reply(200,{kinds:store.kinds(),rows:store.list(kind)});
+        }catch(error){if(error instanceof TypeError)throw fail(400,'Invalid canon identity');throw error;}
+      }
       const publicAppearance = /^\/canon\/appearances(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
       if (method === 'GET' && publicAppearance) {
         const store = await sceneStore();
@@ -193,22 +203,38 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           return reply(201, { account: created, kind });
         } catch { throw fail(400, 'Account creation failed'); }
       }
-      if (method === 'GET' && path === '/admin/canon') {
-        const snapshot = await workshopSnapshot(workshopRoot);
-        authenticate(req, 'admin'); // Disk reads must not extend an expired login.
-        return reply(200, { ...snapshot, policy: { sessionLifetimeMs, maxSessions, allowedOrigins: [...origins], host, port: listener.address().port } });
+      const definitionRoute=/^\/admin\/canon\/definitions(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(path);
+      if(definitionRoute){
+        let kind,id;try{kind=definitionRoute[1]===undefined?undefined:decodeURIComponent(definitionRoute[1]);id=definitionRoute[2]===undefined?undefined:decodeURIComponent(definitionRoute[2]);}catch{throw fail(400,'Invalid canon identity');}
+        const store=await definitions();authenticate(req,'admin');
+        try{
+          if(method==='GET'){
+            if(id!==undefined){const record=store.get(kind,id);if(!record)throw fail(404,'Canon row not found');return reply(200,record);}
+            return reply(200,{kinds:store.kinds(),rows:store.list(kind)});
+          }
+          if(method==='POST'&&!definitionRoute[1]||method==='DELETE'&&id!==undefined){
+            const data=await body(req);authenticate(req,'admin');
+            if(method==='DELETE'){
+              if(Object.keys(data).sort().join()!=='confirm,revision')throw new TypeError('Invalid deletion');
+              return reply(200,store.remove(kind,id,data.revision,data.confirm));
+            }
+            if(Object.keys(data).sort().join()!=='data,id,kind,revision')throw new TypeError('Invalid canon record');
+            return reply(data.revision===0?201:200,store.save(data));
+          }
+          throw fail(405,'Canon method not allowed');
+        }catch(error){
+          if(error instanceof TypeError)throw fail(400,'Invalid canon record or protected genesis identity');
+          if(error instanceof RangeError)throw fail(409,'Canon changed or deleted. Reopen before saving.');
+          throw error;
+        }
       }
-      if (method === 'POST' && ['/admin/canon/draft', '/admin/canon/approve'].includes(path)) {
-        const data = await body(req);
-        const authorize = () => {
-          if (!workshopEnabled(process.env, host) || !workshopPeer(req.socket.remoteAddress)) throw fail(404, 'Not found');
-          authenticate(req, 'admin');
-        };
-        authorize();
-        try {
-          if (path.endsWith('/draft')) { await validateDraft(data, workshopRoot); authorize(); return reply(200, {valid:true}); }
-          return reply(200, await approveDraft(data, workshopRoot, authorize));
-        } catch (error) { if (error instanceof DraftFailure) throw fail(400, error.message); throw error; }
+      if (method === 'GET' && path === '/admin/canon') {
+        const snapshot = await workshopSnapshot(workshopRoot),store=await definitions();
+        authenticate(req, 'admin');
+        return reply(200,{...snapshot,rows:store.list(),approval:false,mode:'Genesis is immutable. Use the Canon tab for revision-pinned living edits.',policy:{sessionLifetimeMs}});
+      }
+      if(method==='POST'&&['/admin/canon/draft','/admin/canon/approve'].includes(path)){
+        await body(req);authenticate(req,'admin');throw fail(410,'Genesis writer retired. Use the Canon tab.');
       }
       const appearanceRoute = /^\/admin\/appearances(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
       if (appearanceRoute) {
@@ -339,14 +365,14 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           try { game.tick(0); } finally { game.stop(); }
           saveWorld();
         }
-        finally { sessions.clear(); try { (await sceneReady)?.close(); } finally { server.close(); } }
+        finally { sessions.clear(); try { (await sceneReady)?.close(); (await definitionReady)?.close(); } finally { server.close(); } }
       })();
       return closed;
     }
   });
   } catch (error) {
     // A failed startup never strands a writable database or host subscription.
-    try { game?.stop(); } finally { server.close(); }
+    try { game?.stop(); (await sceneReady)?.close(); (await definitionReady)?.close(); } finally { server.close(); }
     throw error;
   }
 }

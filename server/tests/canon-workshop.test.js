@@ -44,7 +44,7 @@ test('workshop access: anonymous player and unlisted origins cannot read canon e
  const f=await fixture(t);assert.equal((await f.request('/admin/canon')).status,401);await f.request('/register','POST',{username:'reader',password:'long-test-password'});const player=await f.request('/login','POST',{username:'reader',password:'long-test-password'});assert.equal((await f.request('/admin/canon','GET',undefined,player.data.token)).status,403);assert.equal((await f.request('/admin/canon','GET',undefined,undefined,'https://untrusted.invalid')).status,403);
 });
 test('workshop malformed approval: authenticated invalid requests never change SQL or mirror',async t=>{
- const f=await fixture(t),login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;const paths=['../../canon/schema.sql','../../docs/runtime/canon/schema.sql'],before=paths.map(p=>readFileSync(new URL(p,import.meta.url)));for(const path of ['/admin/canon','/admin/canon/draft','/admin/canon/approve'])assert.equal((await f.request(path,'POST',{approved:true,value:99},token)).status,path==='/admin/canon'?404:400);paths.forEach((p,i)=>assert.deepEqual(readFileSync(new URL(p,import.meta.url)),before[i]));
+ const f=await fixture(t),login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;const paths=['../../canon/schema.sql','../../docs/runtime/canon/schema.sql'],before=paths.map(p=>readFileSync(new URL(p,import.meta.url)));for(const path of ['/admin/canon','/admin/canon/draft','/admin/canon/approve'])assert.equal((await f.request(path,'POST',{approved:true,value:99},token)).status,path==='/admin/canon'?404:410);paths.forEach((p,i)=>assert.deepEqual(readFileSync(new URL(p,import.meta.url)),before[i]));
 });
 
 /** Disposable full startup tree, never the checked-out canonical sources. */
@@ -69,43 +69,19 @@ test('wiring validation: malformed stale unknown duplicate and unsafe drafts fai
  const unchanged=structuredClone(good);unchanged.drafts[0].proposed=unchanged.drafts[0].data;cases.push(unchanged);
  for(const value of cases)await assert.rejects(()=>validateDraft(value,base));
 });
-test('wiring approval: literal SQL and mirror bytes match and fresh server startup reads approved canon',async t=>{
- const base=tree(t),stats=await draft(base),slots=await draft(base,'character-slots',v=>v.default=2);stats.drafts.push(...slots.drafts);
- const result=await approveDraft(stats,base);assert.deepEqual(result.files,['canon/schema.sql','docs/runtime/canon/schema.sql']);
- const bytes=readFileSync(new URL('canon/schema.sql',base));assert.deepEqual(bytes,readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
- const row=stats.drafts[0];assert.equal((await workshopSnapshot(base)).rows.find(r=>r.kind===row.kind&&r.id===row.id).data.base,row.proposed.base);
- const code="import {openServer} from './server/index.js';import {characterCap,publicCanon} from './server/character-policy.js';const s=openServer('startup-proof.sqlite');if(characterCap()!==2||publicCanon.get('birth-stat',"+JSON.stringify(row.id)+").base!=="+row.proposed.base+")throw Error('startup did not read approved SQL');s.close();console.log('approved canon loaded at server startup');";
- assert.match(execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:base,encoding:'utf8'}),/approved canon loaded at server startup/);
- await assert.rejects(()=>approveDraft(stats,base),/Canon changed/);
-});
-test('wiring writer: paths symlinks and mismatched mirrors are refused before any write',async t=>{
+test('genesis law: every legacy writer entry point is retired and seed bytes stay untouched',async t=>{
  const base=tree(t),before=readFileSync(new URL('canon/schema.sql',base));
- for(const name of ['../README.md','/tmp/out.sql','docs/runtime/canon/schema.sql','schema.sql/../../README.md'])assert.throws(()=>writeCanonFiles(base,{[name]:'bad'}),/allowlisted/);
- writeFileSync(new URL('docs/runtime/canon/schema.sql',base),'mismatch');assert.throws(()=>writeCanonFiles(base,{'schema.sql':'bad'}),/mirror mismatch/);assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
- rmSync(new URL('docs/runtime/canon/schema.sql',base));symlinkSync(new URL('canon/schema.sql',base),new URL('docs/runtime/canon/schema.sql',base));assert.throws(()=>writeCanonFiles(base,{'schema.sql':'bad'}),/Symlink/);assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
+ assert.throws(()=>writeCanonFiles(base,{'schema.sql':'never write'}),/Genesis writer retired/);
+ const value=await draft(base);await assert.rejects(()=>approveDraft(value,base),/Genesis writer retired/);
+ assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
+ assert.deepEqual(before,readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
 });
-test('wiring guard: all canon paths are 404 outside dev and loopback peers fail closed',async t=>{
- for(const ip of [undefined,'','192.168.1.1','::ffff:10.0.0.1'])assert.equal(workshopPeer(ip),false);
- for(const ip of ['127.0.0.1','::1','::ffff:127.0.0.1'])assert.equal(workshopPeer(ip),true);
- const f=await fixture(t,false);for(const path of ['/admin/canon','/admin/canon/draft','/admin/canon/approve'])for(const method of ['GET','POST'])assert.equal((await f.request(path,method,method==='POST'?{drafts:[]}:undefined)).status,404);
-});
-test('wiring HTTP: admin session required and validated approval writes only the temp tree',async t=>{
- const base=tree(t),f=await fixture(t,true,base),data=await draft(base),before=readFileSync(new URL('canon/schema.sql',base));
- for(const path of ['/admin/canon/draft','/admin/canon/approve'])assert.equal((await f.request(path,'POST',data)).status,401);
- const login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;
- assert.equal((await f.request('/admin/canon/draft','POST',data,token)).data.valid,true);assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),before);
- const no=await f.request('/admin/canon/approve','POST',await draft(base,'creator-hair',v=>v.shape='not-a-recipe'),token);assert.equal(no.status,400);assert.match(no.data.error,/appearance/);
- assert.equal((await f.request('/register','POST',{username:'wiringplayer',password:'long-test-password'})).status,201);const player=await f.request('/login','POST',{username:'wiringplayer',password:'long-test-password'});assert.equal(player.status,200);
- assert.equal((await f.request('/admin/canon/approve','POST',data,player.data.token)).status,403);
- assert.equal((await f.request('/admin/canon/approve','POST',data,token,'https://untrusted.invalid')).status,403);
- const yes=await f.request('/admin/canon/approve','POST',data,token);assert.equal(yes.status,200);assert.deepEqual(yes.data.files,['canon/schema.sql','docs/runtime/canon/schema.sql']);
- assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
- await f.request('/admin/logout','POST',undefined,token);assert.equal((await f.request('/admin/canon/approve','POST',data,token)).status,401);
-});
-
-test('wiring SQL: apostrophes stay JSON data and concurrent stale approvals never overwrite',async t=>{
- const base=tree(t),value=await draft(base,'birth-stat',v=>v.label="Maker's literal label; -- not SQL");
- const results=await Promise.allSettled([approveDraft(value,base),approveDraft(value,base)]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.match(results.find(r=>r.status==='rejected').reason.message,/Canon changed/);
- const row=(await workshopSnapshot(base)).rows.find(r=>r.kind===value.drafts[0].kind&&r.id===value.drafts[0].id);assert.equal(row.data.label,value.drafts[0].proposed.label);
- assert.deepEqual(readFileSync(new URL('canon/schema.sql',base)),readFileSync(new URL('docs/runtime/canon/schema.sql',base)));
+test('genesis law: authenticated legacy HTTP writer returns 410 without mutating SQL',async t=>{
+ const f=await fixture(t),login=await f.request('/admin/login','POST',{username:'tAdmin',password:'admin'}),token=login.data.token;
+ const before=readFileSync(new URL('../../canon/schema.sql',import.meta.url));
+ for(const path of ['/admin/canon/draft','/admin/canon/approve']){
+  assert.equal((await f.request(path,'POST',{drafts:[]},token)).status,410);
+  assert.equal((await f.request(path,'POST',{drafts:[]})).status,401);
+ }
+ assert.deepEqual(readFileSync(new URL('../../canon/schema.sql',import.meta.url)),before);
 });

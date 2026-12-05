@@ -3,19 +3,22 @@
  * no invented game content is inserted into the shipped public canon.
  * @module tests/canon
  */
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import initSqlJs from '../vendor/sqlite/sql-wasm.mjs';
 import wasmBase64 from '../vendor/sqlite/wasm-base64.mjs';
 import { loadCanon, assertCanon, canonRegistry } from '../src/storage/canon.js';
-import { canon } from '../src/storage/default-canon.js';
+
 import { CANON_FILES } from '../src/storage/canon-files.js';
 import { DEFAULT_RANKS } from '../src/systems/factions.js';
 import { DEFAULT_POINTS_BY_LEVEL } from '../src/systems/talents.js';
 
 const schema = { name: 'schema.sql', sql: await readFile(new URL('../canon/schema.sql', import.meta.url), 'utf8') };
+// Seed-content assertions deliberately load fresh immutable genesis, never a living DB.
+const canon=await loadCanon(await Promise.all(CANON_FILES.map(async name=>({name,sql:await readFile(new URL('../canon/'+name,import.meta.url),'utf8')}))));
+after(()=>canon.close());
 /** SQL fixture quoting is isolated from the public read-only API. */
 const literal = value => "'" + value.replaceAll("'", "''") + "'";
 const insert = (kind, id, data) => 'INSERT INTO canon_definition VALUES (' +

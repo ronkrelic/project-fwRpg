@@ -1,6 +1,6 @@
 /**
  * Read-only authored-content storage seam. No gameplay SQL, ledger or saved state.
- * Callers ask by kind/id; the SQL files remain the sole authored source of truth.
+ * Callers ask by kind/id; SQL files are immutable genesis, not the living truth.
  * @module storage/canon
  */
 import initSqlJs from '../../vendor/sqlite/sql-wasm.mjs';
@@ -94,4 +94,26 @@ export async function loadCanon(sources) {
 export function canonRegistry(canon, kind) {
   assertCanon(canon); assertKey(kind);
   return Object.freeze({ get: id => canon.get(kind, id), has: id => canon.has(kind, id) });
+}
+
+/** Validate a detached generic definition; game vocabularies belong to consumers. */
+export function canonData(data) {
+ const value=copyData(data);
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new TypeError('Canon definition must be an object');
+ return value;
+}
+/** Frozen per-load snapshot of PUBLIC rows. No revisions, write handles or SQL escape. */
+export function canonFromRows(input) {
+ if(!Array.isArray(input))throw new TypeError('Canon rows required');
+ const rows=new Map();let closed=false;
+ const ready=()=>{if(closed)throw Error('Canon is closed');};
+ for(const row of input){assertKey(row.kind);assertKey(row.id);const key=JSON.stringify([row.kind,row.id]);if(rows.has(key))throw new TypeError('Duplicate canon identity');rows.set(key,{kind:row.kind,id:row.id,data:freezeData(canonData(row.data))});}
+ const values=()=>{ready();return [...rows.values()];};
+ return Object.freeze({
+  get(kind,id){ready();assertKey(kind);assertKey(id);const row=rows.get(JSON.stringify([kind,id]));if(!row)throw Error('Missing canon content: '+kind+'/'+id);return row.data;},
+  has(kind,id){ready();assertKey(kind);assertKey(id);return rows.has(JSON.stringify([kind,id]));},
+  ids(kind){assertKey(kind);return Object.freeze(values().filter(r=>r.kind===kind).map(r=>r.id).sort());},
+  kinds(){return Object.freeze([...new Set(values().map(r=>r.kind))].sort());},
+  close(){closed=true;rows.clear();}
+ });
 }

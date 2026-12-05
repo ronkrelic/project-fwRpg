@@ -5,17 +5,19 @@ import { readFile, readdir } from 'node:fs/promises';
 import { CANON_FILES } from '../src/storage/canon-files.js';
 import { createWorld, frameDelta } from '../docs/play/world.js';
 const root = new URL('../', import.meta.url);
-test('First Light: every page load pulls live public SQL through the unchanged production loader', async () => {
+test('First Light: every page load pulls living public definitions with immutable static genesis fallback', async () => {
   const read = p => readFile(new URL(p, root), 'utf8');
   const loader = await read('docs/runtime/src/storage/default-canon.js');
   assert.equal(loader, await read('src/storage/default-canon.js'));
-  assert.match(loader, /const response = await fetch\(url, \{ cache: 'no-store' \}\)/);
+  assert.match(loader, /cache:'no-store',credentials:'omit'/);
   assert.match(loader, /new URL\('\.\.\/\.\.\/canon\/' \+ name, import.meta.url\)/);
-  assert.match(loader, /export const canon = await loadCanon\(await Promise.all\(CANON_FILES.map\(source\)\)\)/);
+  assert.match(loader, /export const canon=await loadDefaultCanon\(\)/);
+  assert.match(loader, /canonFromRows/);
+  assert.match(loader, /response.status!==404/);
   assert.match(await read('docs/runtime/src/hosts/local-host.js'), /import \{ canon as sharedCanon \} from '\.\.\/storage\/default-canon.js'/);
   assert.match(await read('docs/play/world.js'), /import \{ LocalHost \} from '\.\.\/runtime\/src\/hosts\/local-host.js'/);
   assert.equal(CANON_FILES[0], 'schema.sql');
-  assert.deepEqual((await readdir(new URL('docs/runtime/canon/', root))).sort(), [...CANON_FILES].sort());
+  assert.deepEqual((await readdir(new URL('docs/runtime/canon/', root))).filter(n=>n.endsWith('.sql')).sort(), [...CANON_FILES].sort());
   for (const path of CANON_FILES) assert.equal(await read('docs/runtime/canon/' + path), await read('canon/' + path));
   assert.deepEqual((await readdir(new URL('docs/runtime/', root))).sort(), ['canon','src','vendor']);
   // New lessons may be directories; keep scanning every asset rather than skipping them.

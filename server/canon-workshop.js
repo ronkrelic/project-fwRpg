@@ -1,11 +1,9 @@
 /**
- * Development-only canon workshop. Approval changes SQL in the working tree only.
+ * Deprecated development-only genesis preview. Writing seed SQL is retired.
  * The owner, not this process, reviews, commits and pushes the resulting diff.
  * @module server/canon-workshop
  */
-import { readFileSync, readdirSync, lstatSync, realpathSync, openSync, closeSync, writeSync, ftruncateSync, fstatSync, fsyncSync, constants } from 'node:fs';
-import { resolve, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync } from 'node:fs';
 import { loadCanon } from '../src/storage/canon.js';
 import { CANON_FILES } from '../src/storage/canon-files.js';
 import { PREVIEW_KINDS, validatePreview } from '../docs/admin/model.js';
@@ -26,7 +24,7 @@ export async function workshopSnapshot(base=root) {
   rows:canon.kinds().flatMap(kind=>canon.ids(kind).map(id=>({kind,id,data:canon.get(kind,id)}))),
   files:sources.map(({name,sql})=>({name,mirrorMatches:readFileSync(new URL('docs/runtime/canon/'+name,base),'utf8')===sql})),
   systems:readdirSync(new URL('src/systems/',base)).filter(n=>n.endsWith('.js')).sort(),
-  approval:true, mode:'Approval writes local SQL and identical mirrors; owner reviews and commits. Restart the server to use approved canon.'
+  approval:false, mode:'Genesis is immutable; owner reviews and commits code only. Use the Canon tab for living edits.'
  }; } finally {canon.close();}
 }
 /** Clients send row identities and old/new data, never SQL, filenames or paths. */
@@ -66,47 +64,6 @@ export async function validateDraft(draft,base=root) {
   return {sources,updates:{'schema.sql':sql}};
  } finally {canon.close();}
 }
-/** Exact existing regular files only. Reject symlinks, hardlinks and escapes. */
-function target(base,path) {
- const home=realpathSync(fileURLToPath(base)),full=resolve(home,path),rel=relative(home,full);
- if(rel.startsWith('..')||rel.startsWith(sep))refuse('Canon path refused.');
- let current=home;
- for(const part of rel.split(sep)){current=resolve(current,part);const stat=lstatSync(current);if(stat.isSymbolicLink())refuse('Symlink canon path refused.');}
- const stat=lstatSync(full);if(!stat.isFile()||stat.nlink!==1)refuse('Canon target must be a regular unlinked file.');
- return {full,dev:stat.dev,ino:stat.ino};
-}
-function replaceBytes(fd,bytes){
- let offset=0;while(offset<bytes.length){const n=writeSync(fd,bytes,offset,bytes.length-offset,offset);if(n<1)throw Error('Short canon write');offset+=n;}
- ftruncateSync(fd,bytes.length);fsyncSync(fd);
-}
-export function writeCanonFiles(base,updates) {
- if(!updates||!Object.keys(updates).length||Object.keys(updates).some(name=>!CANON_FILES.includes(name)||typeof updates[name]!=='string'))refuse('Only allowlisted canon SQL filenames may be written.');
- const plan=[];
- for(const [name,text] of Object.entries(updates))for(const prefix of ['canon/','docs/runtime/canon/']){
-  const path=prefix+name,info=target(base,path),before=readFileSync(info.full);plan.push({path,...info,before,after:Buffer.from(text)});
- }
- for(let i=0;i<plan.length;i+=2)if(!plan[i].before.equals(plan[i+1].before))refuse('Canon mirror mismatch. Repair and review before approval.');
- const changed=plan.filter(p=>!p.before.equals(p.after)),handles=[];
- try {
-  // Open every target before changing any bytes. No file creation or arbitrary paths.
-  for(const p of changed){
-   const fd=openSync(p.full,constants.O_WRONLY|constants.O_NOFOLLOW);handles.push({...p,fd});
-   const stat=fstatSync(fd),current=target(base,p.path);
-   if(stat.dev!==p.dev||stat.ino!==p.ino||stat.nlink!==1||current.dev!==p.dev||current.ino!==p.ino||!readFileSync(p.full).equals(p.before))refuse('Canon target changed. Reload and review again.');
-  }
-  try {for(const p of handles){replaceBytes(p.fd,p.after);}}
-  catch(error){for(const p of handles){try{replaceBytes(p.fd,p.before);}catch{}}
-   refuse('Canon write failed; inspect '+changed.map(p=>p.path).join(', ')+' before retrying.');}
-  for(const p of changed)if(!readFileSync(p.full).equals(p.after))throw new Error('Canon verification failed; inspect both trees.');
-  return changed.map(p=>p.path);
- }finally{for(const p of handles)closeSync(p.fd);}
-}
-let tail=Promise.resolve();
-/** Serialize approvals and recheck all source bytes after asynchronous validation. */
-export function approveDraft(draft,base=root,authorize=()=>{}) {
- const result=tail.then(async()=>{
-  authorize();const plan=await validateDraft(draft,base);authorize();
-  if(plan.sources.some(s=>readFileSync(new URL('canon/'+s.name,base),'utf8')!==s.sql))refuse('Canon changed during validation. Reload and review again.');
-  return {files:writeCanonFiles(base,plan.updates),message:'Written to the local working tree only. Review the diff in GitHub Desktop and commit. Restart the server to load the new canon.'};
- });tail=result.catch(()=>{});return result;
-}
+/** Retired entry points fail closed, including direct imports by older tools. */
+export function writeCanonFiles(){refuse('Genesis writer retired. Use the living canon API.');}
+export async function approveDraft(){refuse('Genesis writer retired. Use the living canon API.');}

@@ -34,7 +34,7 @@ test('workshop accessibility: visible focus, small screens and reduced motion in
  for(const part of ['focus-visible','outline:3px solid var(--focus)','prefers-reduced-motion:reduce','@media(max-width:560px)'])has(css,part);has(ui,'event.preventDefault()');has(html,'aria-live="polite"');
 });
 test('workshop honest doors: guarded approval uses the existing transport without client SQL writes',()=>{
- for(const part of ['Approve & write canon','approve.disabled=!gate.enabled','Approval requires a connected trusted server (local development).','LIVE ACCOUNT OPERATIONS','Not wired yet','approval.check()'])has(ui,part);
+ for(const part of ['Genesis writer retired — use Canon','approve.disabled=true','Approval requires a connected trusted server (local development).','LIVE ACCOUNT OPERATIONS','Not wired yet',"api('/admin/canon')"])has(ui,part);
  for(const part of ['writeFile','innerHTML','fetch('])assert.equal(ui.includes(part),false,part);
  assert.equal(ui.includes('Approval writing is not wired yet'),false);
 });
