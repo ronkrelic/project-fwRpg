@@ -3252,14 +3252,14 @@ the shipped scene. Edits are adopted on next page load, not hot-reloaded.
 
 Judgment calls for overrule: page name **First Steps**; warm open-front/roof room
 with floor, three walls, bench, rug and lamp; **no inhabitant**; reuse the generic
-scene-world and editor viewport (including its lighting, no collision authority);
+scene-world and a page-local Night Grove-pattern viewport (no collision authority);
 a durable per-seed receipt in the scene store for genesis/deletion semantics;
 restore a deleted room by creating an ordinary scene named **First Steps** (the
 loader prefers the original id when present). Keep any desired recipe copies
 before deletion. A database backup also restores the original identity. Fresh,
 local play only; persistent world progress belongs to a later leg. No src or
 mirror changes, new dependencies, SQL seed changes or protected lesson changes.
-The two First Light inventory tests recognize only the two new page files and
+The two First Light inventory tests recognize only the three new page files and
 the same single read-only character-storage capability as Night Grove.
 
 ### Local acceptance (not a claim of a local-server run)
