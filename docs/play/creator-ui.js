@@ -4,6 +4,7 @@
  * or storage access hides in the form. Native controls keep keyboard semantics.
  * @module play/creator-ui
  */
+import { firstStepsURL } from '../admin/first-level-client.js';
 import { defaultForm } from './creator-flow.js';
 import { COLOR_PARTS, hexColor, appearanceRecord } from './appearance.js';
 import { CREATOR_STEPS, CREATOR_SUCCESS, creatorStep, adjustmentWords } from './creator-flow.js';
@@ -43,6 +44,8 @@ export function createCreator({store,area,title,copy,decoratePanel,onBirth,ready
     if(!ready())throw new Error('The live demo world is unavailable. No character was created.');
     if(!update())return;
     const record=store.create(draft.name,draft.race,draft.class,draft.appearance,draft.form);
+    // Only a successful birth opens the game; all creation and save rules stay here.
+    if(record?.id && globalThis.location?.href){globalThis.location.assign(firstStepsURL(record,globalThis.location.href));return;}
     const dialog=el('dialog',null,'creator-success'),done=panel('Return to Solo',()=>{dialog.close();onBirth(record);});
     dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close();onBirth(record);});dialog.append(el('h3','A new beginning'),el('p',CREATOR_SUCCESS),done);area.append(dialog);dialog.showModal();done.focus();
   }catch(error){report(error);}}
