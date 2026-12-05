@@ -6,10 +6,9 @@
  */
 import * as THREE from '../vendor/three/build/three.module.js';
 const constructors={box:THREE.BoxGeometry,sphere:THREE.SphereGeometry,cylinder:THREE.CylinderGeometry,cone:THREE.ConeGeometry,torus:THREE.TorusGeometry};
-/** Canvas belongs to one mounted view; dispose on exit. Capture is opt-in,
- * so existing editor callers keep their renderer defaults and GPU lifecycle. */
-export function createEditorView(canvas,hooks,{preserveDrawingBuffer=false}={}){
- const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer});renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
+/** canvas belongs to one mounted editor; dispose on logout/tab exit. */
+export function createEditorView(canvas,hooks){
+ const renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,2));
  const scene=new THREE.Scene();scene.background=new THREE.Color('#111820');
  const camera=new THREE.PerspectiveCamera(45,1,.1,500),target=new THREE.Vector3(0,0,0),ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
  let yaw=.4,pitch=.65,radius=18,drag=null,last={entities:[]},player=null,selection=null,disposed=false;
