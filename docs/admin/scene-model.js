@@ -8,6 +8,7 @@ import { DefinitionRegistry } from '../runtime/src/core/registry.js';
 import { registerStat } from '../runtime/src/systems/stats.js';
 import { registerPool } from '../runtime/src/systems/pools.js';
 import { registerBehavior } from '../runtime/src/systems/minds.js';
+import { validateRecipe } from './appearance-model.js';
 import { GROVE } from '../play/night-grove/data.js';
 export const VERBS=Object.freeze(['wait','move','follow','retreat','attack','patrol']);
 export const copy=value=>JSON.parse(JSON.stringify(value));
@@ -28,18 +29,19 @@ export function newScene(name='Untitled place'){
 export function validateScene(input){
  const text=JSON.stringify(input);if(!text||text.length>14000)refuse('Scene exceeds 14000 characters');
  const s=JSON.parse(text),expected=Object.keys(newScene()).sort().join();
- if(!s||Object.keys(s).sort().join()!==expected||s.version!==1)refuse('Unknown scene fields or version');
+ if(!s||Object.keys(s).filter(k=>k!=='libraryRefs').sort().join()!==expected||s.version!==1)refuse('Unknown scene fields or version');
  if(typeof s.name!=='string'||!s.name.trim()||s.name.length>100||!point(s.spawn))refuse('Scene name and finite spawn required');
  for(const field of ['tick','stride','speed'])if(!Number.isFinite(s[field])||s[field]<=0||s[field]>1000)refuse('Invalid timing or speed');
  if(!s.recipes||Array.isArray(s.recipes)||!Object.keys(s.recipes).length)refuse('Appearance shelf required');
  for(const [id,r] of Object.entries(s.recipes)){
-  if(!key(id)||!Array.isArray(r?.pieces)||r.pieces.length>200)refuse('Invalid recipe');
-  const ids=new Set();for(const p of r.pieces){
-   if(!key(p.id)||ids.has(p.id)||!['box','sphere','cylinder','cone','torus'].includes(p.geometry)||!/^#[0-9a-f]{6}$/i.test(p.color))refuse('Invalid recipe piece');ids.add(p.id);
-   if(Object.keys(p).sort().join()!=='args,color,geometry,id,position,rotation,scale'||!Array.isArray(p.args)||p.args.length>12||p.args.some(v=>typeof v!=='boolean'&&(!Number.isFinite(v)||Math.abs(v)>256)))refuse('Invalid primitive arguments');
-   for(const k of ['position','rotation','scale'])if(!Array.isArray(p[k])||p[k].length!==3||p[k].some(v=>!Number.isFinite(v)||Math.abs(v)>10000))refuse('Invalid primitive vector');
-  }
+  if(!key(id))refuse('Invalid recipe key');validateRecipe(r);
  }
+ // Optional library provenance pins inline snapshots; legacy scenes stay valid.
+ if(s.libraryRefs!==undefined){
+  if(!s.libraryRefs||Array.isArray(s.libraryRefs)||typeof s.libraryRefs!=='object')refuse('Invalid library references');
+  for(const [slot,ref] of Object.entries(s.libraryRefs))if(!Object.hasOwn(s.recipes,slot)||!ref||Object.keys(ref).sort().join()!=='id,revision'||typeof ref.id!=='string'||!/^[-a-zA-Z0-9]{1,80}$/.test(ref.id)||!Number.isSafeInteger(ref.revision)||ref.revision<1)refuse('Invalid library reference');
+ }
+
  if(!Array.isArray(s.stats)||!Array.isArray(s.pools)||!s.pools.length||s.pools.length>16||s.stats.length>32)refuse('Pool vocabulary required');
  const statKeys=new Set();for(const p of s.stats){if(!key(p.key)||statKeys.has(p.key)||typeof p.name!=='string'||!Number.isFinite(p.base)||p.base<0)refuse('Invalid stat definition');statKeys.add(p.key);}
  const poolKeys=new Set();for(const p of s.pools){if(!key(p.key)||poolKeys.has(p.key)||!statKeys.has(p.stat)||typeof p.name!=='string'||(p.regen!==undefined&&(!Number.isFinite(p.regen)||p.regen<0)))refuse('Invalid pool definition');poolKeys.add(p.key);}
