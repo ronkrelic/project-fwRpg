@@ -299,7 +299,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -317,7 +317,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -335,7 +335,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -353,7 +353,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -371,7 +371,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -389,7 +389,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     },
@@ -407,7 +407,7 @@ export const FIRST_LEVEL={
         "y": 0,
         "z": 0
       },
-      "speed": 0,
+      "speed": 1.4,
       "behavior": null,
       "poolKeys": []
     }
