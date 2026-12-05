@@ -39,7 +39,7 @@ test('scene-store: invalid envelopes and broken vocabulary never reach SQLite',t
  const {db}=store(t),scene=newScene(),e=addEntity(scene,{x:0,z:0});e.appearance='missing';assert.throws(()=>db.save({scene}));assert.equal(db.list().length,0);assert.throws(()=>db.save({scene:{...newScene(),privateDb:'leak'}}));
 });
 test('scene-store: only fenced editor_scene table exists; seed bytes and private DB stay intact',t=>{
- const before=seedBytes(),dir=scratch(t),privatePath=join(dir,'private.sqlite'),privateDb=new DatabaseSync(privatePath);privateDb.exec('CREATE TABLE secret(value TEXT); INSERT INTO secret VALUES ('private sentinel')');privateDb.close();const privateBefore=readFileSync(privatePath);
+ const before=seedBytes(),dir=scratch(t),privatePath=join(dir,'private.sqlite'),privateDb=new DatabaseSync(privatePath);privateDb.exec("CREATE TABLE secret(value TEXT); INSERT INTO secret VALUES ('private sentinel')");privateDb.close();const privateBefore=readFileSync(privatePath);
  const path=join(dir,'public.sqlite'),db=openSceneStore(path),r=db.save({scene:newScene()});db.save(r);db.remove(r.id,2);db.close();const inspect=new DatabaseSync(path,{readOnly:true});assert.deepEqual(inspect.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name),['editor_scene']);inspect.close();assert.deepEqual(seedBytes(),before);assert.deepEqual(readFileSync(privatePath),privateBefore);
 });
 test('scene-http: anonymous and player populations cannot use any admin CRUD route',async t=>{
