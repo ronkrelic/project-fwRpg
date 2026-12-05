@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080f20"><link rel="icon" href="data:,">
+<title>Night Grove · The RPG Foundation</title>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js"}}</script>
+<script type="module" src="./app.js"></script>
+</head><body>
+<canvas id="grove" aria-label="Night Grove render view. Drag to orbit; scroll to zoom."></canvas>
+<header><a href="../">The RPG Foundation · Creator</a><p class="eyebrow">A rendering lesson · 02</p><h1>Night Grove</h1><p>A quiet marker beneath the moon. One watchful keeper.</p></header>
+<main>
+<section class="panel" aria-label="Traveler and simulation">
+<label for="travelers">Saved traveler</label><select id="travelers"></select>
+<p id="message" role="status">Reading this browser’s saved travelers…</p>
+<div class="actions"><button id="start" disabled>Enter grove</button><button id="restart" disabled>Restart encounter</button><button id="pause" disabled>Pause</button></div>
+<div id="vital"><label for="pool">Traveler vital</label><meter id="pool" min="0" max="20" value="20"></meter><output id="health">Not started</output></div>
+<p id="state" aria-live="polite">The keeper is waiting.</p>
+</section>
+</main>
+<footer class="panel"><p><strong>WASD</strong> walks on world axes · <strong>Drag / scroll</strong> orbits / zooms · No click-to-move.</p><p>Real movement → behavior → combat → pools. Restart resets this encounter only. No gameplay or character changes are saved.</p>
+<div class="touch" aria-label="Walk controls"><button data-walk="w">Walk north (W)</button><button data-walk="a">Walk west (A)</button><button data-walk="s">Walk south (S)</button><button data-walk="d">Walk east (D)</button></div>
+<div class="actions" aria-label="Camera controls"><button id="left">Orbit left</button><button id="right">Orbit right</button><button id="near">Zoom in</button><button id="far">Zoom out</button></div>
+<details><summary>Live authority readback</summary><pre id="readback">No simulation yet.</pre></details></footer>
+</body></html>

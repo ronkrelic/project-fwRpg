@@ -15,23 +15,27 @@ import { attachWebSocketServer, jsonTransport, encodeClose } from './transport/w
 export class ServerHost {
   /** Shared read-only authored canon; never saved, replicated or host-owned. */
   get canon() { return sharedCanon; }
+  #scene;
   #events; #savegame; #runner; #sessions; #validate;
   #busy = false; #stopped = false; #detach = null;
   #connections = new Map(); #off = [];
   /**
    * @param {object} options {events, savegame, clock, entities, applyWish,
    * validateWish(wish,binding|null), snapshotRecords(), view(record,binding,kind),
-   * hooks?, topics?:string[], movement?, combat?, ui?, behavior?}. Unlike solo, validation and view policy are REQUIRED.
+   * hooks?, topics?:string[], movement?, combat?, ui?, behavior?, scene?}. Unlike solo, validation and view policy are REQUIRED.
    * Validation receives detached frozen data and trusted binding, never wire identity.
    * topics explicitly selects ordinary committed bus events for replication as
    * {topic,payload}. snapshotRecords projects granular pictures, NOT the full save.
    * @throws {TypeError} Invalid services or policy. No network is opened here.
    */
   constructor({ events, savegame, clock, entities, applyWish, validateWish,
-    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null, ui = null, behavior = null }) {
+    snapshotRecords, view, hooks = [], topics = [], movement = null, combat = null, ui = null, behavior = null, scene = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if ([validateWish, snapshotRecords, view].some(f => typeof f !== 'function')) throw new TypeError('Authored validation, snapshot and view required');
     if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string' || !t) || new Set(topics).size !== topics.length) throw new TypeError('Unique replication topics required');
+    // Scene is pull-only and untimed, like UI: never schedule or cache a frame.
+    if (scene !== null && (typeof scene?.pull !== 'function' || typeof scene?.snapshot !== 'function')) throw new TypeError('Scene pull and snapshot required');
+    this.#scene = scene;
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
     // Optional movement authority scheduling only: authored applyWish still owns dispatch and
     // authentication. Appending preserves the relative order of existing hooks.
@@ -87,6 +91,11 @@ export class ServerHost {
   /** @param {object} wish Plain data. @returns {object} Frozen named receipt. */
   submit(wish) { return this.#submit(wish, null); }
   /** @returns {Function} Ordinary bus unsubscribe; no synthetic event authority. */
+  /** Pull a render picture at an idle boundary, never part of the host save. */
+  sceneSnapshot() {
+    if (this.#busy || this.#runner.busy) throw new Error('Scene requires an idle boundary');
+    return this.#scene?.pull() ?? null;
+  }
   subscribe(topic, listener) { return this.#events.subscribe(topic, listener); }
   /**
    * @param {number} milliseconds Explicit public-clock delta. @returns {number}

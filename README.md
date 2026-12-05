@@ -2873,3 +2873,88 @@ tests/savegame.test.js and tests/behavior.test.js, including bad routes/results,
 input detachment, rejection before apply, all default authorities and real
 mid-transit/mid-behavior/cooldown continuation across movement/combat/UI/minds.
 The owner's local walk remains the true acceptance test.
+
+
+## Rendering leg — SceneSystem and Night Grove
+
+The opt-in render-description authority is [SceneSystem](src/systems/scene.js).
+The census is now **37 systems**, still **25 DEFAULT_MANIFEST saved authorities**.
+The server census assertions are updated; the parity guard and default manifest
+are unchanged. Every changed source file has an identical runtime mirror.
+
+### Ownership and recipe vocabulary
+
+SceneSystem owns only appearance enrollment, primitive recipes, draw order and
+pool-key presentation bindings. Entities owns population, MovementSystem owns
+all world positions/routes, PoolSystem owns currents (StatBlock owns maxima),
+CombatIntentSystem owns cooldowns, MindSystem owns decision cursors and
+BehaviorSystem owns execution enrollment/serial progress. Scene never writes to
+those peers. PoolSystem.read retains its existing lazy maximum reconciliation
+semantics; rendering does not invent a second pool authority.
+
+An appearance is finite plain JSON with a `pieces` array. Each piece has exactly
+`{id, geometry, args, position, color, scale, rotation}`; the three vectors are
+three-number arrays, args is a finite-number array and IDs are unique within the
+recipe. Piece positions are LOCAL shape offsets, not entity world positions.
+Geometry names remain renderer vocabulary, not headless constructors. Creator
+`composeFigure` output is accepted intact, including hair, colors and the actual
+saved sex/form proportions. Unsupported geometry is an explicit renderer error.
+
+### Pull, composition and optional static saves
+
+```js
+const scene = new SceneSystem({ entities, movement, pools, combat, minds, behavior });
+scene.register(identity, { appearance: recipe, drawOrder: 1, poolKeys: ['vital'] });
+scene.setAppearance(identity, replacementRecipe); // never repositions an entity
+const frame = scene.pull();                     // detached deeply frozen JSON
+scene.unregister(identity);                    // never retires population
+```
+
+`pull()` returns `{entities:[...]}` ordered by drawOrder then identity. Each row
+contains appearance plus fresh position/transit, selected pools with fractions,
+combat lookup, behavior enrollment and mind cursor. Missing optional services
+produce null/empty presentation fields; retired entities are omitted from both
+pulls and static saves. Call at an idle simulation boundary. LocalHost and
+ServerHost accept optional `scene` and expose `sceneSnapshot()`; scene has NO tick.
+The existing order stays movement → combat → behavior, then the caller pulls.
+No scene event stream or frame cache duplicates committed authority state.
+
+`snapshot()` and static `SceneSystem.restore(state, services)` round-trip ONLY
+appearance enrollment/order/pool bindings, not a rendered live frame. Optional
+`withScene(manifest, scene)` appends a SaveGame adapter after entities. Inject
+`services.scene(restored)` to bind any desired restored movement/pool/combat/mind/
+behavior peers; the scene adapter does not save them for the maker. Scene is
+intentionally NOT in DEFAULT_MANIFEST: most makers re-derive looks from content.
+
+### The playable lesson
+
+Open [Night Grove](docs/play/night-grove/index.html), a new independent corner,
+not a replacement for First Light. It reads the actual creator records at
+`the-rpg-foundation:solo-characters:v1` through the existing validation seam;
+no saved character is changed. With no traveler it links back to the creator,
+never supplies a stand-in. A native picker handles multiple saved travelers.
+Enter grove starts the encounter; WASD or the native walk controls issue real
+movement wishes on WORLD axes. The keeper has an authored plain-data behavior
+graph, explicitly declared sight, real approach routes and combat strikes.
+The numeric readout AND meter show the real vital pool falling; depleted targets
+are no longer eligible, so attacks stop. Restart builds a fresh unsaved encounter
+with the selected birth record. No gameplay progress is persisted here.
+
+The independent three.js adapter lives ONLY under docs/play and uses the pinned
+vendor already supplied. Drag/scroll and labeled buttons orbit/zoom. ALL camera
+state belongs to that renderer; no game code assumes its orientation. Deliberately
+absent: picking, raycasts, click-to-move, terrain, collision, pathfinding, animation
+rigging, shadow health, invented stats or a production game world in src/.
+
+Maker edit points: `docs/play/night-grove/data.js` contains spawn data, appearance
+recipes, scenery, lighting, behavior graph, perception profiles and attack tuning.
+The generic composition reads that data; changing the authored data changes this
+lesson without modifying framework code. The HUD uses its configured vital key.
+
+Judgment calls, open to overrule: pull-only/no scene events; optional static
+appearance adapter outside DEFAULT_MANIFEST; untimed host scene seam; stable draw
+ordering; omission of retired enrollment on save; meter plus numeric pool readout;
+explicit Enter before time starts; native saved-traveler picker; world-axis WASD
+with normalized diagonals; fresh-world restart, not persisted respawn. Runtime
+census rises 36 → 37; default saved authorities remain 25. First Light, creator,
+admin, canon SQL, workflows and docs/vendor are untouched by this leg.

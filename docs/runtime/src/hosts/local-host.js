@@ -14,17 +14,21 @@ import { TickRunner, synchronous } from './tick-runner.js';
 export class LocalHost {
   /** Shared read-only authored canon; never saved, replicated or host-owned. */
   get canon() { return sharedCanon; }
+  #scene;
   #events; #savegame; #runner; #validate; #busy = false;
   /**
-   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?, ui?, behavior?}.
+   * @param {object} options {events, savegame, clock, applyWish, hooks?, validateWish?, movement?, combat?, ui?, behavior?, scene?}.
    * Validator receives a frozen wish at submission, returns boolean; false names
    * the refused operation in submit's receipt. Recheck time-sensitive permissions
    * in authored applyWish when desired. Without validator all valid data accepts.
    * @returns {LocalHost} Fresh session. @throws {TypeError} Invalid services.
    */
-  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null, ui = null, behavior = null }) {
+  constructor({ events, savegame, clock, applyWish, hooks = [], validateWish = null, movement = null, combat = null, ui = null, behavior = null, scene = null }) {
     if (typeof events?.subscribe !== 'function' || typeof savegame?.save !== 'function') throw new TypeError('Event bus and SaveGame required');
     if (validateWish !== null && typeof validateWish !== 'function') throw new TypeError('Wish validator must be a function');
+    // Scene is pull-only and untimed, like UI: never schedule or cache a frame.
+    if (scene !== null && (typeof scene?.pull !== 'function' || typeof scene?.snapshot !== 'function')) throw new TypeError('Scene pull and snapshot required');
+    this.#scene = scene;
     this.#events = events; this.#savegame = savegame; this.#validate = validateWish;
     // Optional movement authority scheduling only: authored applyWish still owns dispatch and
     // authentication. Appending preserves the relative order of existing hooks.
@@ -69,6 +73,11 @@ export class LocalHost {
    * @param {string} topic System topic. @param {Function} listener Callback.
    * @returns {Function} Idempotent unsubscribe. @throws {Error} Bus validation.
    */
+  /** Pull a render picture at an idle boundary, never part of the host save. */
+  sceneSnapshot() {
+    if (this.#busy || this.#runner.busy) throw new Error('Scene requires an idle boundary');
+    return this.#scene?.pull() ?? null;
+  }
   subscribe(topic, listener) { return this.#events.subscribe(topic, listener); }
   /**
    * @param {number} milliseconds Explicit delta. @returns {number} Applied count.
