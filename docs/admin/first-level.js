@@ -282,7 +282,7 @@ export const FIRST_LEVEL={
     }
   ],
   "healthPool": "vital",
-  "attacks": {},
+  "attacks": {"touch":{"damage":1,"range":1,"cooldown":1000}},
   "behaviors": {},
   "entities": [
     {
