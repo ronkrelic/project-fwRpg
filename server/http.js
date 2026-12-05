@@ -151,6 +151,14 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
         return reply(200, mint(account, admin ? 'admin' : 'player'));
       }
       // Public world content only. No account, token or private ledger is read.
+      const publicAppearance = /^\/canon\/appearances(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
+      if (method === 'GET' && publicAppearance) {
+        const store = await sceneStore();
+        if (!publicAppearance[1]) return reply(200, { appearances: store.appearances() });
+        const record = store.appearance(publicAppearance[1]);
+        if (!record) throw fail(404, 'Appearance not found');
+        return reply(200, record);
+      }
       const publicScene = /^\/canon\/scenes(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
       if (method === 'GET' && publicScene) {
         const store = await sceneStore();
@@ -201,6 +209,31 @@ export async function openHttpServer(server, { world, host = '127.0.0.1', port =
           if (path.endsWith('/draft')) { await validateDraft(data, workshopRoot); authorize(); return reply(200, {valid:true}); }
           return reply(200, await approveDraft(data, workshopRoot, authorize));
         } catch (error) { if (error instanceof DraftFailure) throw fail(400, error.message); throw error; }
+      }
+      const appearanceRoute = /^\/admin\/appearances(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
+      if (appearanceRoute) {
+        const store = await sceneStore();
+        authenticate(req, 'admin');
+        if (method === 'GET') {
+          if (!appearanceRoute[1]) return reply(200, { appearances: store.appearances() });
+          const record = store.appearance(appearanceRoute[1]);
+          if (!record) throw fail(404, 'Appearance not found');
+          return reply(200, record);
+        }
+        if (method === 'POST' && !appearanceRoute[1] || method === 'DELETE' && appearanceRoute[1]) {
+          const data = await body(req);
+          authenticate(req, 'admin'); // Streamed bodies cannot prolong revoked credentials.
+          try {
+            if (method === 'DELETE') return reply(200, store.removeAppearance(appearanceRoute[1], data.revision));
+            if (Object.keys(data).sort().join() !== 'id,name,recipe,revision') throw new TypeError('Expected id, revision and scene');
+            return reply(data.id === null ? 201 : 200, store.saveAppearance(data));
+          } catch (error) {
+            if (error instanceof TypeError) throw fail(400, 'Invalid appearance recipe');
+            if (error instanceof RangeError) throw fail(409, 'Appearance changed or deleted. Reopen before saving.');
+            throw error;
+          }
+        }
+        throw fail(405, 'Appearance method not allowed');
       }
       const sceneRoute = /^\/admin\/scenes(?:\/([a-zA-Z0-9-]+))?$/.exec(path);
       if (sceneRoute) {
