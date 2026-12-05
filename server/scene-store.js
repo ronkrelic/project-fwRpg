@@ -41,7 +41,14 @@ export function openSceneStore(path=fileURLToPath(new URL('../canon/scenes.sqlit
   get(id){return result(row(id));},
   /** Null id creates; revision comparison refuses silent multi-admin clobbers. */
   save({id=null,revision=0,scene}={}){
-   ready();const data=JSON.stringify(validateScene(scene));
+   ready();const valid=validateScene(scene),prior=id===null?null:result(row(id));
+   // New references must match a current library revision. Existing pins survive
+   // library updates/deletion, but cannot be relabeled around a different recipe.
+   for(const [slot,ref] of Object.entries(valid.libraryRefs??{})){
+    const same=JSON.stringify(prior?.scene.libraryRefs?.[slot])===JSON.stringify(ref)&&JSON.stringify(prior?.scene.recipes[slot])===JSON.stringify(valid.recipes[slot]);
+    if(!same){const r=appearanceResult(appearanceRow(ref.id));if(!r||r.revision!==ref.revision)throw new RangeError('Appearance changed or deleted');if(JSON.stringify(r.recipe)!==JSON.stringify(validateRecipe(valid.recipes[slot])))throw new TypeError('Appearance snapshot differs from library');}
+   }
+   const data=JSON.stringify(valid);
    if(!Number.isSafeInteger(revision)||revision<0)throw new TypeError('Invalid revision');
    if(id===null){id=randomUUID();db.prepare('INSERT INTO editor_scene VALUES (?,1,?)').run(id,data);}
    else{if(typeof id!=='string')throw new TypeError('Invalid scene id');const r=db.prepare('UPDATE editor_scene SET definition=?,revision=revision+1 WHERE id=? AND revision=?').run(data,id,revision);if(!r.changes)throw new RangeError('Scene changed or was deleted; reopen before saving');}
