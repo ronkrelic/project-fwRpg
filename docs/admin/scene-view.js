@@ -29,7 +29,7 @@ export function createEditorView(canvas,hooks){
   if(drag.mode==='place'&&p){hooks.place(p);drag=null;return;}
   if(!state.play&&drag.mode!=='orbit'){
    const hits=ray.intersectObjects([...meshes.values()],true);let obj=hits[0]?.object;while(obj&&!obj.userData.identity)obj=obj.parent;
-   if(obj){drag.id=obj.userData.identity;hooks.select(drag.id);}else if(drag.mode==='select'){hooks.select(null);drag=null;}
+   if(obj){drag.id=obj.userData.identity;hooks.select(drag.id);drag.rotation=hooks.state().rotation;}else if(drag.mode==='select'){hooks.select(null);drag=null;}
   }
   if(drag)canvas.setPointerCapture(e.pointerId);
  };
