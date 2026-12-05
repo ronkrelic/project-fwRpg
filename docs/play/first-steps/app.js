@@ -6,7 +6,7 @@
 import { loadDefaultCanon } from '../../runtime/src/storage/default-canon.js';
 import { loadTravelers } from '../night-grove/logic.js';
 import { createSceneWorld } from '../../admin/scene-world.js';
-import { createEditorView } from '../../admin/scene-view.js';
+import { createRoomView } from './view.js';
 import { loadFirstLevel } from '../../admin/first-level-client.js';
 const $=id=>document.getElementById(id),keys=new Set();
 const storage=Object.freeze({getItem:key=>globalThis.localStorage.getItem(key)});
@@ -26,7 +26,7 @@ function enter(){try{
  const traveler=loadTravelers(canon,storage).find(t=>t.id===$('travelers').value);
  if(!traveler)throw Error(NO_TRAVELER);
  const next=createSceneWorld(record.scene,traveler,canon);
- if(!view)view=createEditorView($('room'),{state:()=>({play:true})},{preserveDrawingBuffer:true});
+ if(!view)view=createRoomView($('room'));
  world=next;keys.clear();previous=null;elapsed=0;paint(world.snapshot());$('restart').disabled=false;
  $('message').textContent=traveler.name+' · '+record.scene.name+' · '+record.source+' · WASD to walk. Nothing is saved.';
 }catch(e){world=null;keys.clear();$('message').textContent=e.message;}}
