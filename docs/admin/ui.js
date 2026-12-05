@@ -5,7 +5,11 @@
  * local server. The panel never commits or pushes.
  * @module admin-ui/ui
  */
-import {TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme, createApproval} from './model.js';
+import {TABS as CORE_TABS, PREVIEW_KINDS, leaves, createDraftBook, nextTab, createTheme, createApproval} from './model.js';
+import {mountSceneEditor} from './scene-editor.js';
+// Keep all 26 existing menu definitions intact; append one independent maker tab.
+const TABS=[...CORE_TABS,{id:'scenes',title:'Scene editor',group:'World maker',description:'Place, wire and playtest public canon scenes.'}];
+let sceneEditor=null;
 const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,run,cls)=>{const b=el('button',text,cls);b.type='button';b.addEventListener('click',run);return b;};
@@ -110,7 +114,7 @@ function renderReview() {
  screen.append(el('p','Approval: one explicit batch writes literal canon/*.sql and identical docs/runtime/canon mirrors together in the local working tree. Review the diff in GitHub Desktop, then commit. The server revalidates all changed rows before writing. Restart the server to read the new canon.','subtle'));
 }
 function renderAll() {
- for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
+ for(const tab of TABS){if(tab.id==='review')continue;const screen=screens.get(tab.id);if(tab.id==='scenes'){if(api&&!sceneEditor){screen.replaceChildren();sceneEditor=mountSceneEditor(screen,api);}continue;}screen.replaceChildren(el('div',tab.group.toUpperCase(),'eyebrow'),el('h2',tab.title),el('p',tab.description,'lede'));
   if(tab.id==='accounts'){screen.append(badge('LIVE ACCOUNT OPERATIONS'),accountContents);continue;}
   if(tab.id==='desk'){
    screen.append(el('p','Draft changes deliberately, review them, then approve through a connected trusted development server. Only local SQL and its mirror change; the owner reviews and commits.','boundary'));
@@ -143,5 +147,5 @@ function renderAll() {
 }
 /** Reload replaces the entire snapshot; late responses after logout are ignored. */
 async function load(){if(!api)return;const current=++epoch;reloadButton.disabled=true;state.textContent='Reading literal canon…';book.clear();snapshot=null;renderAll();try{const data=await approval.check();if(current!==epoch)return;snapshot=data;state.textContent=data.rows.length+' canon rows · '+data.files.length+' SQL files';renderAll();say('Current canon loaded. Draft edits stay in memory until explicit approval; the owner remains the commit gate.');}catch{if(current===epoch){state.textContent='Canon unavailable';say('Canon read failed. No defaults were invented and no files were changed.');}}finally{if(current===epoch)reloadButton.disabled=false;}}
-globalThis.canonWorkshop={open(client){api=client;approval=createApproval(client,()=>renderReview());clearInterval(heartbeat);heartbeat=setInterval(()=>{if(approval&&!approval.status(book.list()).busy)approval.check().catch(()=>{});},5000);document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){epoch++;clearInterval(heartbeat);heartbeat=null;approval=null;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
+globalThis.canonWorkshop={open(client){api=client;approval=createApproval(client,()=>renderReview());clearInterval(heartbeat);heartbeat=setInterval(()=>{if(approval&&!approval.status(book.list()).busy)approval.check().catch(()=>{});},5000);document.body.classList.add('logged-in');select('desk');load();tabs.get('desk').focus();},clear(){sceneEditor?.dispose();sceneEditor=null;epoch++;clearInterval(heartbeat);heartbeat=null;approval=null;api=null;snapshot=null;book.clear();document.body.classList.remove('logged-in');reloadButton.disabled=false;renderAll();}};
 renderAll();
