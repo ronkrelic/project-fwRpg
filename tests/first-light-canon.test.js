@@ -33,7 +33,7 @@ test('First Light: every page load pulls living public definitions with immutabl
     const text = await read(path);
     let scanned = text;
     if (path === 'docs/play/app.js') scanned = scanned.replace('globalThis.localStorage.getItem(key)', '').replace('globalThis.localStorage.setItem(key, value)', '');
-    if (path === 'docs/play/night-grove/app.js') {
+    if (['docs/play/night-grove/app.js','docs/play/first-steps/app.js'].includes(path)) {
       const access = 'globalThis.localStorage.getItem(key)';
       assert.equal(text.split(access).length - 1, 1);
       assert.ok(!text.includes('.setItem('));
