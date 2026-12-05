@@ -54,7 +54,7 @@ test('scene-editor: admin integration keeps 26 base tabs, adds editor and confin
 });
 
 test('scene-editor: invalid graph transitions, action fields and prototype ids refuse before saving',()=>{
- for(const mutate of [s=>s.behaviors.follow.graph.states[0].intent.stopDistance=undefined,s=>s.behaviors.wait.graph.states[0].intent.unowned=1,s=>s.behaviors.wait.graph.states[0].transitions.push({next:'missing',conditions:[]}),s=>s.stats[0].unowned=1,s=>s.pools[0].unowned=1,s=>{const e=addEntity(s,{x:0,z:0});e.id='__proto__';}]){const s=newScene();mutate(s);assert.throws(()=>validateScene(s));}
+ for(const mutate of [s=>s.behaviors.follow.graph.states[0].intent.stopDistance=undefined,s=>s.behaviors.wait.graph.states[0].intent.unowned=1,s=>s.behaviors.wait.graph.states[0].transitions.push({next:'missing',conditions:[]}),s=>s.stats[0].base='invalid',s=>s.pools[0].unowned=1,s=>{const e=addEntity(s,{x:0,z:0});e.id='__proto__';}]){const s=newScene();mutate(s);assert.throws(()=>validateScene(s));}
 });
 test('scene-editor: canon-backed admin shell permits only scoped WebAssembly compilation',()=>{
  const html=read('docs/admin/index.html');assert.ok(html.includes("'wasm-unsafe-eval'"));assert.ok(!html.includes("'unsafe-eval'"));
