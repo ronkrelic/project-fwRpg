@@ -26,7 +26,7 @@ function enter(){try{
  const traveler=loadTravelers(canon,storage).find(t=>t.id===$('travelers').value);
  if(!traveler)throw Error(NO_TRAVELER);
  const next=createSceneWorld(record.scene,traveler,canon);
- if(!view)view=createEditorView($('room'),{state:()=>({play:true})});
+ if(!view)view=createEditorView($('room'),{state:()=>({play:true})},{preserveDrawingBuffer:true});
  world=next;keys.clear();previous=null;elapsed=0;paint(world.snapshot());$('restart').disabled=false;
  $('message').textContent=traveler.name+' · '+record.scene.name+' · '+record.source+' · WASD to walk. Nothing is saved.';
 }catch(e){world=null;keys.clear();$('message').textContent=e.message;}}
