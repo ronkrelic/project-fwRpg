@@ -20,7 +20,7 @@ export function localOptions(env = process.env, args = []) {
   const disposable = args.includes('--disposable');
   return { filename: disposable ? 'workshop-dev.sqlite' : 'local-world.sqlite', disposable,
     host: '127.0.0.1', port,
-    allowedOrigins: ['https://ronkrelic.github.io', 'http://127.0.0.1:' + port] };
+    allowedOrigins: ['https://ronkrelic.github.io', 'http://127.0.0.1:' + port, 'https://thefoundationsofgaming.github.io'] };
 }
 
 /** World policy has no knowledge of database names or data lifecycle. */
